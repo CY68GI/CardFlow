@@ -71,6 +71,14 @@
             android:text="@string/home_progress_loading"
             android:textSize="16sp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/weak_words_button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:enabled="false"
+            android:text="@string/weak_words_entry_loading" />
+
         <RadioGroup
             android:id="@+id/wordbook_group"
             android:layout_width="wrap_content"

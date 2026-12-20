@@ -29,6 +29,10 @@
         <activity
             android:name=".SummaryActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".WeakWordsActivity"
+            android:exported="false" />
     </application>
 
 </manifest>

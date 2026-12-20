@@ -46,6 +46,7 @@ public class MainActivity extends AppCompatActivity {
     private RadioButton cet6Button;
     private TextView errorText;
     private MaterialButton startStudyButton;
+    private MaterialButton weakWordsButton;
     private TextView homeStudyMessage;
 
     private List<WordBook> wordBooks = Collections.emptyList();
@@ -79,6 +80,7 @@ public class MainActivity extends AppCompatActivity {
         bindViews();
         setupBookSelection();
         setupStartButton();
+        setupWeakWordsButton();
         loadWordBooks();
     }
 
@@ -111,6 +113,7 @@ public class MainActivity extends AppCompatActivity {
         cet6Button = findViewById(R.id.wordbook_cet6);
         errorText = findViewById(R.id.wordbook_error_text);
         startStudyButton = findViewById(R.id.start_study_button);
+        weakWordsButton = findViewById(R.id.weak_words_button);
         homeStudyMessage = findViewById(R.id.home_study_message);
     }
 
@@ -130,6 +133,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupStartButton() {
         startStudyButton.setOnClickListener(view -> startStudyRound());
+    }
+
+    private void setupWeakWordsButton() {
+        weakWordsButton.setOnClickListener(view -> openWeakWords());
     }
 
     private void loadWordBooks() {
@@ -205,6 +212,8 @@ public class MainActivity extends AppCompatActivity {
         startStudyButton.setEnabled(false);
         homeStudyMessage.setVisibility(View.GONE);
         homeProgressText.setText(R.string.home_progress_loading);
+        weakWordsButton.setText(R.string.weak_words_entry_loading);
+        weakWordsButton.setEnabled(false);
 
         databaseExecutor.execute(() -> {
             try {
@@ -243,6 +252,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyBookProgress(BookProgress progress) {
+        weakWordsButton.setText(getString(R.string.weak_words_entry_format, progress.getWeakCount()));
+        weakWordsButton.setEnabled(true);
         homeProgressText.setText(getString(
                 R.string.book_progress_format,
                 progress.getKnownCount(),
@@ -256,7 +267,7 @@ public class MainActivity extends AppCompatActivity {
                     progress.getActiveTotalCount()));
             startStudyButton.setEnabled(true);
             homeStudyMessage.setVisibility(View.GONE);
-        } else if (progress.getUnseenCount() > 0) {
+        } else if (progress.getWeakCount() > 0 || progress.getUnseenCount() > 0) {
             startStudyButton.setText(R.string.start_study);
             startStudyButton.setEnabled(true);
             homeStudyMessage.setVisibility(View.GONE);
@@ -266,6 +277,17 @@ public class MainActivity extends AppCompatActivity {
             homeStudyMessage.setText(R.string.study_no_words);
             homeStudyMessage.setVisibility(View.VISIBLE);
         }
+    }
+
+    private void openWeakWords() {
+        WordBook selectedBook = findBookByCode(getSavedBookCode());
+        if (selectedBook == null) {
+            return;
+        }
+        Intent intent = new Intent(this, WeakWordsActivity.class);
+        intent.putExtra(WeakWordsActivity.EXTRA_BOOK_ID, selectedBook.getId());
+        intent.putExtra(WeakWordsActivity.EXTRA_BOOK_NAME, selectedBook.getName());
+        startActivity(intent);
     }
 
     private void startStudyRound() {
@@ -389,6 +411,8 @@ public class MainActivity extends AppCompatActivity {
         homeProgressText.setText(R.string.home_progress_loading);
         homeStudyMessage.setVisibility(View.GONE);
         startStudyButton.setEnabled(false);
+        weakWordsButton.setText(R.string.weak_words_entry_loading);
+        weakWordsButton.setEnabled(false);
     }
 
     private void showError() {
@@ -396,6 +420,7 @@ public class MainActivity extends AppCompatActivity {
         loadingText.setVisibility(View.GONE);
         wordbookContent.setVisibility(View.GONE);
         startStudyButton.setEnabled(false);
+        weakWordsButton.setEnabled(false);
         errorText.setText(R.string.wordbook_prepare_failed);
         errorText.setVisibility(View.VISIBLE);
     }

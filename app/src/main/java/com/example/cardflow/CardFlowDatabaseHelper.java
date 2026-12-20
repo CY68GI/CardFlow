@@ -247,6 +247,36 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
                 hasActive, activeCurrentIndex, activeTotal);
     }
 
+    public List<WeakWord> getWeakWords(long bookId) {
+        return queryWeakWords(getReadableDatabase(), bookId);
+    }
+
+    private static List<WeakWord> queryWeakWords(SQLiteDatabase db, long bookId) {
+        String sql = "SELECT w." + COLUMN_ID + ", w." + COLUMN_WORD + ", w." + COLUMN_PHONETIC
+                + ", w." + COLUMN_PART_OF_SPEECH + ", w." + COLUMN_MEANING + ", w."
+                + COLUMN_SOURCE_ORDER + ", p." + COLUMN_STATUS
+                + " FROM " + TABLE_WORDS + " w"
+                + " INNER JOIN " + TABLE_WORD_PROGRESS + " p ON p." + COLUMN_WORD_ID
+                + " = w." + COLUMN_ID
+                + " WHERE w." + COLUMN_BOOK_ID + " = ? AND p." + COLUMN_STATUS + " IN (?, ?)"
+                + " ORDER BY CASE p." + COLUMN_STATUS + " WHEN ? THEN 0 ELSE 1 END,"
+                + " w." + COLUMN_SOURCE_ORDER + " ASC, w." + COLUMN_ID + " ASC";
+        String[] args = new String[]{
+                String.valueOf(bookId),
+                Rating.UNKNOWN.name(),
+                Rating.UNCLEAR.name(),
+                Rating.UNKNOWN.name()
+        };
+        List<WeakWord> weakWords = new ArrayList<>();
+        try (Cursor cursor = db.rawQuery(sql, args)) {
+            while (cursor.moveToNext()) {
+                Word word = readWord(cursor, 0);
+                Rating status = Rating.valueOf(cursor.getString(6));
+                weakWords.add(new WeakWord(word, status));
+            }
+        }
+        return weakWords;
+    }
     public StudySession getSessionById(long sessionId) {
         return loadSession(getReadableDatabase(), sessionId);
     }
@@ -274,7 +304,9 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
                             + " ORDER BY w." + COLUMN_SOURCE_ORDER + " ASC, w." + COLUMN_ID
                             + " ASC",
                     new String[]{String.valueOf(bookId)});
-            List<Word> selectedWords = StudyQueuePolicy.selectWords(unseenWords);
+            List<WeakWord> weakWords = queryWeakWords(db, bookId);
+            List<Word> selectedWords = StudyQueuePolicy.buildPrioritizedQueue(
+                    weakWords, unseenWords);
             if (selectedWords.isEmpty()) {
                 db.setTransactionSuccessful();
                 return null;

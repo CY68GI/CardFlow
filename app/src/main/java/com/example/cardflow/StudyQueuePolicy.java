@@ -16,28 +16,54 @@ public final class StudyQueuePolicy {
     }
 
     public static List<Word> selectWords(List<Word> candidates) {
-        if (candidates == null || candidates.isEmpty()) {
-            return Collections.emptyList();
-        }
+        return buildPrioritizedQueue(Collections.emptyList(), candidates);
+    }
 
-        List<Word> sorted = new ArrayList<>(candidates);
-        Collections.sort(sorted, Comparator
+    public static List<Word> buildPrioritizedQueue(
+            List<WeakWord> weakWords, List<Word> unseenWords) {
+        List<WeakWord> orderedWeak = new ArrayList<>();
+        if (weakWords != null) {
+            orderedWeak.addAll(weakWords);
+        }
+        Collections.sort(orderedWeak, Comparator
+                .comparingInt(StudyQueuePolicy::weakPriority)
+                .thenComparingInt(item -> item.getWord().getSourceOrder())
+                .thenComparingLong(item -> item.getWord().getId()));
+
+        List<Word> orderedUnseen = new ArrayList<>();
+        if (unseenWords != null) {
+            orderedUnseen.addAll(unseenWords);
+        }
+        Collections.sort(orderedUnseen, Comparator
                 .comparingInt(Word::getSourceOrder)
                 .thenComparingLong(Word::getId));
 
         List<Word> selected = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (Word word : sorted) {
-            String key = normalize(word.getWord());
-            if (key.isEmpty() || !seen.add(key)) {
-                continue;
-            }
-            selected.add(word);
-            if (selected.size() == MAX_WORDS_PER_ROUND) {
-                break;
-            }
+        Set<Long> selectedIds = new HashSet<>();
+        Set<String> selectedWords = new HashSet<>();
+        for (WeakWord item : orderedWeak) {
+            appendIfSpace(selected, selectedIds, selectedWords, item.getWord());
+        }
+        for (Word word : orderedUnseen) {
+            appendIfSpace(selected, selectedIds, selectedWords, word);
         }
         return selected;
+    }
+
+    private static int weakPriority(WeakWord item) {
+        return item.getStatus() == Rating.UNKNOWN ? 0 : 1;
+    }
+
+    private static void appendIfSpace(List<Word> selected, Set<Long> selectedIds,
+                                      Set<String> selectedWords, Word word) {
+        if (selected.size() >= MAX_WORDS_PER_ROUND) {
+            return;
+        }
+        String key = normalize(word.getWord());
+        if (key.isEmpty() || !selectedIds.add(word.getId()) || !selectedWords.add(key)) {
+            return;
+        }
+        selected.add(word);
     }
 
     private static String normalize(String value) {
