@@ -15,7 +15,7 @@
 
 - [x] 3.1 在模拟器完成一轮并制造至少 4 个待加强词：检查首页数量与列表；开始下一轮确认待加强先于新词出现且总数最多 10；将其中“不认识”重评为“认识”，确认首页已认识加一、待加强减一且列表移除该词
 - [x] 3.2 验证“模糊”改为“不认识”后仍留在待加强且排序前移，新词评为“模糊/不认识”后加入待加强；再覆盖只有待加强词、只有新词和无可用词的队列分支，核对调度行为
-- [ ] 3.3 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 与 Pixel 8 / API 37 待加强完整走查，检查 `git diff --check` 后提交并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；确认 GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
+- [x] 3.3 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 与 Pixel 8 / API 37 待加强完整走查，检查 `git diff --check` 后提交并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；确认 GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
 
 ## Workflow follow-up
 
