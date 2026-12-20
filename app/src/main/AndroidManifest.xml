@@ -27,6 +27,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".RoundCompleteActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".SummaryActivity"
             android:exported="false" />
 

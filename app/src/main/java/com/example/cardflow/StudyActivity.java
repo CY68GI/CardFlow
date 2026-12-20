@@ -17,34 +17,46 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.button.MaterialButton;
 
+import java.time.LocalDate;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class StudyActivity extends AppCompatActivity {
 
     public static final String EXTRA_BOOK_ID = "com.example.cardflow.extra.BOOK_ID";
-    public static final String EXTRA_SESSION_ID = "com.example.cardflow.extra.SESSION_ID";
 
     private static final String TAG = "StudyActivity";
+
+    private enum UiState {
+        LOADING,
+        FRONT,
+        KNOWN_REVIEW,
+        UNKNOWN_REVIEW,
+        SAVING
+    }
 
     private final ExecutorService databaseExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private AppPreferences appPreferences;
     private TextView progressText;
     private TextView wordText;
-    private View answerContainer;
     private TextView phoneticText;
+    private View answerContainer;
     private TextView partOfSpeechText;
     private TextView meaningText;
-    private MaterialButton showAnswerButton;
-    private View ratingContainer;
-    private MaterialButton unknownButton;
-    private MaterialButton unclearButton;
+    private View frontActions;
+    private View knownActions;
+    private View unknownActions;
     private MaterialButton knownButton;
+    private MaterialButton unknownButton;
+    private MaterialButton confirmKnownButton;
+    private MaterialButton mistookButton;
+    private MaterialButton nextWordButton;
 
-    private StudySession session;
-    private boolean answerRevealed;
-    private boolean savingRating;
+    private RoundSnapshot snapshot;
+    private UiState state = UiState.LOADING;
+    private UiState stateBeforeSaving = UiState.LOADING;
     private int operationRequestId;
 
     @Override
@@ -53,9 +65,11 @@ public class StudyActivity extends AppCompatActivity {
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_study);
         applyWindowInsets(findViewById(R.id.study_root));
+
+        appPreferences = AppPreferences.from(this);
         bindViews();
         setupListeners();
-        loadSession();
+        loadRound();
     }
 
     @Override
@@ -85,58 +99,72 @@ public class StudyActivity extends AppCompatActivity {
     private void bindViews() {
         progressText = findViewById(R.id.study_progress);
         wordText = findViewById(R.id.study_word);
-        answerContainer = findViewById(R.id.study_answer_container);
         phoneticText = findViewById(R.id.study_phonetic);
+        answerContainer = findViewById(R.id.study_answer_container);
         partOfSpeechText = findViewById(R.id.study_part_of_speech);
         meaningText = findViewById(R.id.study_meaning);
-        showAnswerButton = findViewById(R.id.show_answer_button);
-        ratingContainer = findViewById(R.id.rating_container);
-        unknownButton = findViewById(R.id.rating_unknown_button);
-        unclearButton = findViewById(R.id.rating_unclear_button);
-        knownButton = findViewById(R.id.rating_known_button);
+        frontActions = findViewById(R.id.study_front_actions);
+        knownActions = findViewById(R.id.study_known_actions);
+        unknownActions = findViewById(R.id.study_unknown_actions);
+        knownButton = findViewById(R.id.study_known_button);
+        unknownButton = findViewById(R.id.study_unknown_button);
+        confirmKnownButton = findViewById(R.id.study_confirm_known_button);
+        mistookButton = findViewById(R.id.study_mistook_button);
+        nextWordButton = findViewById(R.id.study_next_word_button);
     }
 
     private void setupListeners() {
-        showAnswerButton.setOnClickListener(view -> revealAnswer());
-        unknownButton.setOnClickListener(view -> submitRating(Rating.UNKNOWN));
-        unclearButton.setOnClickListener(view -> submitRating(Rating.UNCLEAR));
-        knownButton.setOnClickListener(view -> submitRating(Rating.KNOWN));
+        knownButton.setOnClickListener(view -> showKnownReview());
+        unknownButton.setOnClickListener(view -> showUnknownReview());
+        confirmKnownButton.setOnClickListener(view -> submitConfirmKnown());
+        mistookButton.setOnClickListener(view -> submitMistake());
+        nextWordButton.setOnClickListener(view -> submitMistake());
     }
 
-    private void loadSession() {
-        final long sessionId = getIntent().getLongExtra(EXTRA_SESSION_ID, -1L);
-        if (sessionId <= 0) {
+    private void loadRound() {
+        final long bookId = getIntent().getLongExtra(EXTRA_BOOK_ID, -1L);
+        if (bookId <= 0) {
             showLoadFailure();
             return;
         }
 
         showLoading();
+        final int dailyGoal = appPreferences.getDailyGoal();
         final int requestId = ++operationRequestId;
         databaseExecutor.execute(() -> {
             try {
-                StudySession loadedSession;
-                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                LearningRound activeRound;
+                RoundSnapshot loadedSnapshot = null;
+                LearningRepository repository = new LearningRepository(getApplicationContext());
                 try {
-                    loadedSession = helper.getSessionById(sessionId);
+                    activeRound = repository.getOrCreateActiveRound(bookId, dailyGoal);
+                    if (activeRound != null) {
+                        loadedSnapshot = repository.getRoundSnapshot(activeRound.getId());
+                    }
                 } finally {
-                    helper.close();
+                    repository.close();
                 }
 
+                final RoundSnapshot resultSnapshot = loadedSnapshot;
                 mainHandler.post(() -> {
-                    if (requestId != operationRequestId || isFinishing() || isDestroyed()) {
+                    if (!isCurrentRequest(requestId)) {
                         return;
                     }
-                    if (loadedSession == null || !loadedSession.isActive()) {
+                    if (resultSnapshot == null || resultSnapshot.getItems().isEmpty()) {
                         showLoadFailure();
                         return;
                     }
-                    session = loadedSession;
-                    renderCurrentCard();
+                    snapshot = resultSnapshot;
+                    if (snapshot.getRound().isCompleted() || snapshot.getCurrentItem() == null) {
+                        launchRoundComplete(snapshot.getRound().getId());
+                    } else {
+                        renderFront();
+                    }
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to load study session", error);
+                Log.e(TAG, "Unable to load learning round", error);
                 mainHandler.post(() -> {
-                    if (requestId == operationRequestId && !isFinishing() && !isDestroyed()) {
+                    if (isCurrentRequest(requestId)) {
                         showLoadFailure();
                     }
                 });
@@ -145,135 +173,213 @@ public class StudyActivity extends AppCompatActivity {
     }
 
     private void showLoading() {
-        session = null;
-        answerRevealed = false;
-        savingRating = false;
+        snapshot = null;
+        state = UiState.LOADING;
         progressText.setText(R.string.study_loading);
         wordText.setText("");
+        phoneticText.setText("");
+        phoneticText.setVisibility(View.GONE);
+        partOfSpeechText.setText("");
+        partOfSpeechText.setVisibility(View.GONE);
+        meaningText.setText("");
         answerContainer.setVisibility(View.GONE);
-        ratingContainer.setVisibility(View.GONE);
-        showAnswerButton.setVisibility(View.GONE);
-        setRatingButtonsEnabled(false);
+        frontActions.setVisibility(View.GONE);
+        knownActions.setVisibility(View.GONE);
+        unknownActions.setVisibility(View.GONE);
+        setAllButtonsEnabled(false);
     }
-
-    private void renderCurrentCard() {
-        Word word = session.getCurrentWord();
-        if (word == null) {
+    private void renderFront() {
+        LearningRoundItem current = currentItem();
+        if (current == null) {
+            if (snapshot != null && snapshot.getRound().isCompleted()) {
+                launchRoundComplete(snapshot.getRound().getId());
+            } else {
+                showLoadFailure();
+            }
             return;
         }
 
-        answerRevealed = false;
-        savingRating = false;
+        state = UiState.FRONT;
+        Word word = current.getWord();
         progressText.setText(getString(
-                R.string.study_progress_format,
-                session.getCurrentNumber(),
-                session.getTotalCount()));
+                R.string.study_remaining_format,
+                snapshot.getRound().getPendingCount(),
+                snapshot.getRound().getInitialCount()));
         wordText.setText(word.getWord());
         phoneticText.setText(word.getPhonetic());
+        phoneticText.setVisibility(hasText(word.getPhonetic()) ? View.VISIBLE : View.GONE);
         partOfSpeechText.setText(word.getPartOfSpeech());
+        partOfSpeechText.setVisibility(hasText(word.getPartOfSpeech()) ? View.VISIBLE : View.GONE);
         meaningText.setText(word.getMeaning());
 
         answerContainer.setVisibility(View.GONE);
-        showAnswerButton.setVisibility(View.VISIBLE);
-        showAnswerButton.setEnabled(true);
-        ratingContainer.setVisibility(View.GONE);
-        setRatingButtonsEnabled(false);
+        frontActions.setVisibility(View.VISIBLE);
+        knownActions.setVisibility(View.GONE);
+        unknownActions.setVisibility(View.GONE);
+        setAllButtonsEnabled(true);
     }
 
-    private void revealAnswer() {
-        if (session == null || !session.isActive() || answerRevealed || savingRating) {
+    private void showKnownReview() {
+        if (state != UiState.FRONT || currentItem() == null) {
             return;
         }
+        state = UiState.KNOWN_REVIEW;
+        showReviewControls(UiState.KNOWN_REVIEW);
+    }
 
-        answerRevealed = true;
-        Word word = session.getCurrentWord();
-        if (word == null) {
+    private void showUnknownReview() {
+        if (state != UiState.FRONT || currentItem() == null) {
             return;
         }
-        phoneticText.setVisibility(hasText(word.getPhonetic()) ? View.VISIBLE : View.GONE);
-        partOfSpeechText.setVisibility(hasText(word.getPartOfSpeech()) ? View.VISIBLE : View.GONE);
-        meaningText.setVisibility(View.VISIBLE);
+        state = UiState.UNKNOWN_REVIEW;
+        showReviewControls(UiState.UNKNOWN_REVIEW);
+    }
+
+    private void showReviewControls(UiState reviewState) {
         answerContainer.setVisibility(View.VISIBLE);
-        showAnswerButton.setVisibility(View.GONE);
-        ratingContainer.setVisibility(View.VISIBLE);
-        setRatingButtonsEnabled(true);
+        frontActions.setVisibility(View.GONE);
+        knownActions.setVisibility(reviewState == UiState.KNOWN_REVIEW
+                ? View.VISIBLE : View.GONE);
+        unknownActions.setVisibility(reviewState == UiState.UNKNOWN_REVIEW
+                ? View.VISIBLE : View.GONE);
+        setAllButtonsEnabled(true);
     }
 
-    private void submitRating(Rating rating) {
-        if (session == null || !session.isActive() || savingRating || !answerRevealed) {
+    private void submitConfirmKnown() {
+        if (state != UiState.KNOWN_REVIEW) {
             return;
         }
-        final Word expectedWord = session.getCurrentWord();
-        if (expectedWord == null) {
+        LearningRoundItem current = currentItem();
+        if (current == null) {
             return;
         }
 
-        savingRating = true;
-        setRatingButtonsEnabled(false);
-        final long sessionId = session.getId();
-        final int expectedPosition = session.getCurrentIndex();
+        final long roundId = snapshot.getRound().getId();
+        final long wordId = current.getWordId();
+        final String today = LocalDate.now().toString();
+        final int dailyGoal = appPreferences.getDailyGoal();
+        beginSaving();
         final int requestId = ++operationRequestId;
         databaseExecutor.execute(() -> {
             try {
-                StudySession updatedSession;
-                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                RoundSnapshot updated;
+                LearningRepository repository = new LearningRepository(getApplicationContext());
                 try {
-                    updatedSession = helper.saveRating(
-                            sessionId, expectedPosition, expectedWord.getId(), rating);
+                    updated = repository.confirmKnown(roundId, wordId, today, dailyGoal);
                 } finally {
-                    helper.close();
+                    repository.close();
                 }
-
                 mainHandler.post(() -> {
-                    if (requestId != operationRequestId || isFinishing() || isDestroyed()) {
-                        return;
-                    }
-                    savingRating = false;
-                    if (updatedSession == null) {
-                        setRatingButtonsEnabled(true);
-                        Toast.makeText(this, R.string.study_save_failed, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    session = updatedSession;
-                    if (session.isActive()) {
-                        renderCurrentCard();
-                    } else {
-                        launchSummary();
+                    if (isCurrentRequest(requestId)) {
+                        applyUpdatedSnapshot(updated);
                     }
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to save rating", error);
+                Log.e(TAG, "Unable to confirm known word", error);
                 mainHandler.post(() -> {
-                    if (requestId != operationRequestId || isFinishing() || isDestroyed()) {
-                        return;
+                    if (isCurrentRequest(requestId)) {
+                        handleSaveFailure();
                     }
-                    savingRating = false;
-                    setRatingButtonsEnabled(true);
-                    Toast.makeText(this, R.string.study_save_failed, Toast.LENGTH_SHORT).show();
                 });
             }
         });
     }
 
-    private void launchSummary() {
-        Intent intent = new Intent(this, SummaryActivity.class);
-        intent.putExtra(SummaryActivity.EXTRA_TOTAL, session.getTotalCount());
-        intent.putExtra(SummaryActivity.EXTRA_UNKNOWN, session.getUnknownCount());
-        intent.putExtra(SummaryActivity.EXTRA_UNCLEAR, session.getUnclearCount());
-        intent.putExtra(SummaryActivity.EXTRA_KNOWN, session.getKnownCount());
-        startActivity(intent);
-        finish();
+    private void submitMistake() {
+        if (state != UiState.KNOWN_REVIEW && state != UiState.UNKNOWN_REVIEW) {
+            return;
+        }
+        LearningRoundItem current = currentItem();
+        if (current == null) {
+            return;
+        }
+
+        final long roundId = snapshot.getRound().getId();
+        final long wordId = current.getWordId();
+        beginSaving();
+        final int requestId = ++operationRequestId;
+        databaseExecutor.execute(() -> {
+            try {
+                RoundSnapshot updated;
+                LearningRepository repository = new LearningRepository(getApplicationContext());
+                try {
+                    updated = repository.recordMistake(roundId, wordId);
+                } finally {
+                    repository.close();
+                }
+                mainHandler.post(() -> {
+                    if (isCurrentRequest(requestId)) {
+                        applyUpdatedSnapshot(updated);
+                    }
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to record mistake", error);
+                mainHandler.post(() -> {
+                    if (isCurrentRequest(requestId)) {
+                        handleSaveFailure();
+                    }
+                });
+            }
+        });
     }
 
-    private void setRatingButtonsEnabled(boolean enabled) {
-        unknownButton.setEnabled(enabled);
-        unclearButton.setEnabled(enabled);
-        knownButton.setEnabled(enabled);
+    private void beginSaving() {
+        stateBeforeSaving = state;
+        state = UiState.SAVING;
+        setAllButtonsEnabled(false);
+    }
+
+    private void applyUpdatedSnapshot(RoundSnapshot updated) {
+        if (updated == null) {
+            handleSaveFailure();
+            return;
+        }
+        snapshot = updated;
+        if (updated.getRound().isCompleted() || updated.getCurrentItem() == null) {
+            if (updated.getRound().isCompleted()) {
+                launchRoundComplete(updated.getRound().getId());
+            } else {
+                handleSaveFailure();
+            }
+            return;
+        }
+        renderFront();
+    }
+
+    private void handleSaveFailure() {
+        state = stateBeforeSaving;
+        showReviewControls(state);
+        Toast.makeText(this, R.string.study_save_failed, Toast.LENGTH_SHORT).show();
+    }
+
+    private void launchRoundComplete(long roundId) {
+        Intent intent = new Intent(this, RoundCompleteActivity.class);
+        intent.putExtra(RoundCompleteActivity.EXTRA_ROUND_ID, roundId);
+        startActivity(intent);
+        finish();
     }
 
     private void showLoadFailure() {
         Toast.makeText(this, R.string.study_load_failed, Toast.LENGTH_SHORT).show();
         finish();
+    }
+
+    private boolean isCurrentRequest(int requestId) {
+        return requestId == operationRequestId
+                && !isFinishing()
+                && !isDestroyed();
+    }
+
+    private LearningRoundItem currentItem() {
+        return snapshot == null ? null : snapshot.getCurrentItem();
+    }
+
+    private void setAllButtonsEnabled(boolean enabled) {
+        knownButton.setEnabled(enabled);
+        unknownButton.setEnabled(enabled);
+        confirmKnownButton.setEnabled(enabled);
+        mistookButton.setEnabled(enabled);
+        nextWordButton.setEnabled(enabled);
     }
 
     private static boolean hasText(String value) {

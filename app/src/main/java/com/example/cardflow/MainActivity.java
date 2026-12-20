@@ -212,7 +212,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupHomeButtons() {
         startStudyButton.setOnClickListener(view -> startStudyRound());
-        weakWordsButton.setOnClickListener(view -> openWeakWords());
+        weakWordsButton.setVisibility(View.GONE);
+        weakWordsButton.setEnabled(false);
     }
 
     private void setupSettingsListeners() {
@@ -408,23 +409,23 @@ public class MainActivity extends AppCompatActivity {
         homeStudyMessage.setVisibility(View.GONE);
         homeProgressText.setText(R.string.home_progress_loading);
         settingsProgressText.setText(R.string.home_progress_loading);
-        weakWordsButton.setText(R.string.weak_words_entry_loading);
+        weakWordsButton.setVisibility(View.GONE);
         weakWordsButton.setEnabled(false);
 
         databaseExecutor.execute(() -> {
             try {
-                BookProgress progress;
-                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                BookLearningSummary summary;
+                LearningRepository repository = new LearningRepository(getApplicationContext());
                 try {
-                    progress = helper.getBookProgress(bookId);
+                    summary = repository.getBookLearningSummary(bookId);
                 } finally {
-                    helper.close();
+                    repository.close();
                 }
                 mainHandler.post(() -> {
                     if (!isCurrentProgressRequest(requestId, bookCode)) {
                         return;
                     }
-                    applyBookProgress(progress);
+                    applyBookSummary(summary);
                 });
             } catch (Exception error) {
                 Log.e(TAG, "Unable to read book progress", error);
@@ -448,36 +449,26 @@ public class MainActivity extends AppCompatActivity {
                 && !isDestroyed();
     }
 
-    private void applyBookProgress(BookProgress progress) {
+    private void applyBookSummary(BookLearningSummary summary) {
         String progressText = getString(
-                R.string.book_progress_format,
-                progress.getKnownCount(),
-                progress.getWeakCount(),
-                progress.getUnseenCount());
+                R.string.book_mastery_progress_format,
+                summary.getMasteredCount(),
+                summary.getTotalCount());
         homeProgressText.setText(progressText);
         settingsProgressText.setText(progressText);
-        weakWordsButton.setText(getString(R.string.weak_words_entry_format, progress.getWeakCount()));
-        weakWordsButton.setEnabled(true);
+        weakWordsButton.setVisibility(View.GONE);
+        weakWordsButton.setEnabled(false);
 
-        if (progress.hasActiveSession()) {
-            startStudyButton.setText(getString(
-                    R.string.continue_study_format,
-                    progress.getActiveCurrentNumber(),
-                    progress.getActiveTotalCount()));
-            startStudyButton.setEnabled(true);
-            homeStudyMessage.setVisibility(View.GONE);
-        } else if (progress.getWeakCount() > 0 || progress.getUnseenCount() > 0) {
-            startStudyButton.setText(R.string.start_study);
+        startStudyButton.setText(R.string.start_study);
+        if (summary.getRemainingCount() > 0) {
             startStudyButton.setEnabled(true);
             homeStudyMessage.setVisibility(View.GONE);
         } else {
-            startStudyButton.setText(R.string.start_study);
             startStudyButton.setEnabled(false);
             homeStudyMessage.setText(R.string.study_no_words);
             homeStudyMessage.setVisibility(View.VISIBLE);
         }
     }
-
     private void openWeakWords() {
         WordBook selectedBook = findBookByCode(appPreferences.getSelectedBookCode());
         if (selectedBook == null) {
@@ -502,14 +493,15 @@ public class MainActivity extends AppCompatActivity {
         startStudyButton.setEnabled(false);
         final int requestId = ++studyRequestId;
         final String bookCode = selectedBook.getCode();
+        final int dailyGoal = appPreferences.getDailyGoal();
         databaseExecutor.execute(() -> {
             try {
-                StudySession session;
-                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                LearningRound round;
+                LearningRepository repository = new LearningRepository(getApplicationContext());
                 try {
-                    session = helper.getOrCreateActiveSession(selectedBook.getId());
+                    round = repository.getOrCreateActiveRound(selectedBook.getId(), dailyGoal);
                 } finally {
-                    helper.close();
+                    repository.close();
                 }
 
                 mainHandler.post(() -> {
@@ -520,7 +512,7 @@ public class MainActivity extends AppCompatActivity {
                     if (!bookCode.equals(appPreferences.getSelectedBookCode())) {
                         return;
                     }
-                    if (session == null) {
+                    if (round == null) {
                         Toast.makeText(this, R.string.study_no_words, Toast.LENGTH_SHORT).show();
                         refreshCurrentBookState();
                         return;
@@ -528,11 +520,10 @@ public class MainActivity extends AppCompatActivity {
 
                     Intent intent = new Intent(MainActivity.this, StudyActivity.class);
                     intent.putExtra(StudyActivity.EXTRA_BOOK_ID, selectedBook.getId());
-                    intent.putExtra(StudyActivity.EXTRA_SESSION_ID, session.getId());
                     startActivity(intent);
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to start study session", error);
+                Log.e(TAG, "Unable to start learning round", error);
                 mainHandler.post(() -> {
                     if (requestId != studyRequestId || isFinishing() || isDestroyed()) {
                         return;
@@ -546,7 +537,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
     }
-
     private boolean hasBothBooks(List<WordBook> books) {
         return findBookByCode(books, DailyGoalOptions.BOOK_CET4) != null
                 && findBookByCode(books, DailyGoalOptions.BOOK_CET6) != null;

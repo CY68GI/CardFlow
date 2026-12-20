@@ -25,55 +25,71 @@
             android:id="@+id/study_word"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="36dp"
             android:gravity="center"
             android:textSize="44sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/study_phonetic"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textSize="20sp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/study_answer_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="32dp"
             android:gravity="center_horizontal"
             android:orientation="vertical"
             android:visibility="gone">
 
             <TextView
-                android:id="@+id/study_phonetic"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:textSize="20sp"
-                android:visibility="gone" />
-
-            <TextView
                 android:id="@+id/study_part_of_speech"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:textSize="18sp"
+                android:textSize="16sp"
                 android:visibility="gone" />
 
             <TextView
                 android:id="@+id/study_meaning"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center"
                 android:textSize="22sp" />
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/show_answer_button"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/study_front_actions"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:text="@string/show_answer" />
+            android:layout_marginTop="40dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/study_known_button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/study_action_known" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/study_unknown_button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:text="@string/study_action_unknown" />
+        </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/rating_container"
+            android:id="@+id/study_known_actions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
@@ -81,24 +97,32 @@
             android:visibility="gone">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/rating_unknown_button"
+                android:id="@+id/study_confirm_known_button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/rating_unknown" />
+                android:text="@string/study_confirm_known" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/rating_unclear_button"
+                android:id="@+id/study_mistook_button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="@string/rating_unclear" />
+                android:text="@string/study_mistook" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/study_unknown_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:orientation="vertical"
+            android:visibility="gone">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/rating_known_button"
+                android:id="@+id/study_next_word_button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="@string/rating_known" />
+                android:text="@string/study_next_word" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
