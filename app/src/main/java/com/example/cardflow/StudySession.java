@@ -82,6 +82,10 @@ public final class StudySession {
         return countRating(Rating.KNOWN);
     }
 
+    public int getWeakCount() {
+        return getUnknownCount() + getUnclearCount();
+    }
+
     private int countRating(Rating target) {
         int count = 0;
         for (Rating rating : ratings) {

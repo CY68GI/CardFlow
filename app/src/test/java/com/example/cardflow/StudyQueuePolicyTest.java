@@ -145,6 +145,23 @@ public class StudyQueuePolicyTest {
         assertEquals(Arrays.asList("first", "second"), wordsToNames(selected));
     }
 
+    @Test(expected = IllegalArgumentException.class)
+    public void knownStatusCannotEnterWeakQueue() {
+        new WeakWord(word(100, "known", 0), Rating.KNOWN);
+    }
+
+    @Test
+    public void duplicateAcrossWeakAndUnseenAppearsOnlyOnce() {
+        List<WeakWord> weak = Collections.singletonList(
+                weak(1, "same", 0, Rating.UNKNOWN));
+        List<Word> unseen = Arrays.asList(
+                word(1, "same", 1),
+                word(2, "next", 2));
+
+        List<Word> selected = StudyQueuePolicy.buildPrioritizedQueue(weak, unseen);
+
+        assertEquals(Arrays.asList("same", "next"), wordsToNames(selected));
+    }
     private static List<String> wordsToNames(List<Word> words) {
         List<String> names = new ArrayList<>();
         for (Word word : words) {
