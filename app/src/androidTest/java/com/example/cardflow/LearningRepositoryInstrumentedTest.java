@@ -1,0 +1,479 @@
+package com.example.cardflow;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+@RunWith(AndroidJUnit4.class)
+public class LearningRepositoryInstrumentedTest {
+
+    private static final String TEST_DATABASE = "cardflow-v3-repository-test.db";
+
+    private Context context;
+    private CardFlowDatabaseHelper helper;
+    private LearningRepository repository;
+    private long now;
+    private int bookSortOrder;
+
+    @Before
+    public void setUp() {
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        context.deleteDatabase(TEST_DATABASE);
+        helper = new CardFlowDatabaseHelper(context, TEST_DATABASE, false);
+        repository = new LearningRepository(helper, () -> now);
+        now = 1_000L;
+        bookSortOrder = 0;
+    }
+
+    @After
+    public void tearDown() {
+        repository.close();
+        helper.close();
+        context.deleteDatabase(TEST_DATABASE);
+    }
+
+    @Test
+    public void roundCreationReusesActiveRoundAndIsolatesBooks() {
+        long bookA = insertBook("test-a", "Test A");
+        long a40 = insertWord(bookA, "a40", 40);
+        long a10 = insertWord(bookA, "a10", 10);
+        long a30 = insertWord(bookA, "a30", 30);
+        long a20 = insertWord(bookA, "a20", 20);
+        long bookB = insertBook("test-b", "Test B");
+        long b2 = insertWord(bookB, "b2", 20);
+        long b1 = insertWord(bookB, "b1", 10);
+        long emptyBook = insertBook("test-empty", "Empty");
+
+        LearningRound firstRound = repository.getOrCreateActiveRound(bookA, 3);
+        assertNotNull(firstRound);
+        assertEquals(1000L, firstRound.getCreatedAt());
+        assertEquals(3, firstRound.getInitialCount());
+        assertEquals(3, firstRound.getPendingCount());
+        assertTrue(firstRound.isActive());
+
+        RoundSnapshot firstSnapshot = repository.getRoundSnapshot(firstRound.getId());
+        assertEquals(Arrays.asList(a10, a20, a30), pendingWordIds(firstSnapshot));
+
+        now = 2_000L;
+        LearningRound reusedRound = repository.getOrCreateActiveRound(bookA, 10);
+        assertEquals(firstRound.getId(), reusedRound.getId());
+        assertEquals(3, repository.getRoundSnapshot(reusedRound.getId()).getRound()
+                .getInitialCount());
+        assertEquals(1, queryLong("SELECT COUNT(*) FROM learning_rounds"
+                + " WHERE book_id=? AND status='ACTIVE'", bookA));
+
+        LearningRound bookBRound = repository.getOrCreateActiveRound(bookB, 10);
+        assertNotNull(bookBRound);
+        assertTrue(bookBRound.getId() != firstRound.getId());
+        assertEquals(2, bookBRound.getInitialCount());
+        RoundSnapshot bookBSnapshot = repository.getRoundSnapshot(bookBRound.getId());
+        assertEquals(Arrays.asList(b1, b2), pendingWordIds(bookBSnapshot));
+        assertEquals(3, repository.getRoundSnapshot(firstRound.getId())
+                .getPendingItems().size());
+
+        assertNull(repository.getOrCreateActiveRound(emptyBook, 5));
+        assertEquals(2, queryLong("SELECT COUNT(*) FROM learning_rounds"));
+        assertNull(repository.getRoundSnapshot(987654L));
+        assertEquals(a40, queryLong("SELECT _id FROM words WHERE book_id=? AND source_order=40", bookA));
+    }
+    @Test
+    public void recordMistakeRequeuesHeadAndRejectsStaleSubmission() {
+        long bookId = insertBook("test-mistake", "Mistake");
+        long firstId = insertWord(bookId, "first", 10);
+        long secondId = insertWord(bookId, "second", 20);
+        long thirdId = insertWord(bookId, "third", 30);
+        LearningRound round = repository.getOrCreateActiveRound(bookId, 3);
+
+        RoundSnapshot afterFirstMistake = repository.recordMistake(round.getId(), firstId);
+        assertEquals(Arrays.asList(secondId, thirdId, firstId),
+                pendingWordIds(afterFirstMistake));
+        LearningRoundItem firstItem = findItem(afterFirstMistake, firstId);
+        assertEquals(3, firstItem.getPendingOrder());
+        assertEquals(1, firstItem.getRoundWrongCount());
+        assertEquals(Long.valueOf(1000L), firstItem.getLastAttemptAt());
+        assertFalse(firstItem.isConfirmed());
+        assertEquals(1, queryLong("SELECT wrong_count FROM word_learning WHERE word_id=?", firstId));
+        assertEquals(1000L, queryLong(
+                "SELECT last_wrong_at FROM word_learning WHERE word_id=?", firstId));
+        assertNull(queryNullableLong(
+                "SELECT learned_at FROM word_learning WHERE word_id=?", firstId));
+
+        now = 1_500L;
+        assertThrowsIllegalState(() -> repository.recordMistake(round.getId(), firstId));
+        assertEquals(1, queryLong("SELECT wrong_count FROM word_learning WHERE word_id=?", firstId));
+        assertEquals(Arrays.asList(secondId, thirdId, firstId),
+                pendingWordIds(repository.getRoundSnapshot(round.getId())));
+
+        now = 2_000L;
+        RoundSnapshot afterSecondMistake = repository.recordMistake(round.getId(), secondId);
+        assertEquals(Arrays.asList(thirdId, firstId, secondId),
+                pendingWordIds(afterSecondMistake));
+        assertEquals(4, findItem(afterSecondMistake, secondId).getPendingOrder());
+        assertEquals(Arrays.asList(2, 3, 4), pendingOrders(afterSecondMistake));
+        assertEquals(1, queryLong("SELECT wrong_count FROM word_learning WHERE word_id=?", secondId));
+        assertEquals(2000L, queryLong(
+                "SELECT last_wrong_at FROM word_learning WHERE word_id=?", secondId));
+    }
+
+    @Test
+    public void confirmKnownPersistsMasteryDailyStatsAndCompletesRound() {
+        long bookId = insertBook("test-confirm", "Confirm");
+        long firstId = insertWord(bookId, "first", 10);
+        long secondId = insertWord(bookId, "second", 20);
+        insertWord(bookId, "third", 30);
+        String today = "2026-12-21";
+        LearningRound round = repository.getOrCreateActiveRound(bookId, 2);
+
+        repository.recordMistake(round.getId(), firstId);
+        now = 2_000L;
+        RoundSnapshot afterFirstConfirm = repository.confirmKnown(
+                round.getId(), secondId, today, 2);
+        assertTrue(afterFirstConfirm.getRound().isActive());
+        assertEquals(1, afterFirstConfirm.getRound().getPendingCount());
+        assertTrue(findItem(afterFirstConfirm, secondId).isConfirmed());
+        assertEquals(Long.valueOf(2000L), findItem(afterFirstConfirm, secondId).getLastAttemptAt());
+        assertFalse(findItem(afterFirstConfirm, firstId).isConfirmed());
+
+        DailyBookStats partialStats = repository.getDailyBookStats(bookId, today);
+        assertEquals(1, partialStats.getLearnedCount());
+        assertFalse(partialStats.isCompleted());
+        assertNull(partialStats.getGoalAtCompletion());
+        assertNull(partialStats.getCompletedAt());
+
+        now = 3_000L;
+        RoundSnapshot completed = repository.confirmKnown(round.getId(), firstId, today, 2);
+        assertTrue(completed.getRound().isCompleted());
+        assertEquals(0, completed.getRound().getPendingCount());
+        assertEquals(Long.valueOf(3000L), completed.getRound().getCompletedAt());
+        assertTrue(findItem(completed, firstId).isConfirmed());
+        assertEquals(3000L, queryLong(
+                "SELECT learned_at FROM word_learning WHERE word_id=?", firstId));
+        assertEquals(today, queryString(
+                "SELECT learned_date FROM word_learning WHERE word_id=?", firstId));
+        assertEquals(1, queryLong("SELECT wrong_count FROM word_learning WHERE word_id=?", firstId));
+        assertEquals(1000L, queryLong(
+                "SELECT last_wrong_at FROM word_learning WHERE word_id=?", firstId));
+
+        DailyBookStats completedStats = repository.getDailyBookStats(bookId, today);
+        assertEquals(2, completedStats.getLearnedCount());
+        assertTrue(completedStats.isCompleted());
+        assertEquals(Integer.valueOf(2), completedStats.getGoalAtCompletion());
+        assertEquals(Long.valueOf(3000L), completedStats.getCompletedAt());
+        BookLearningSummary summary = repository.getBookLearningSummary(bookId);
+        assertEquals(3, summary.getTotalCount());
+        assertEquals(2, summary.getMasteredCount());
+        assertEquals(1, summary.getRemainingCount());
+
+        now = 4_000L;
+        DailyBookStats raisedGoal = repository.reconcileDailyCompletion(bookId, today, 10);
+        assertTrue(raisedGoal.isCompleted());
+        assertEquals(Integer.valueOf(2), raisedGoal.getGoalAtCompletion());
+        assertEquals(Long.valueOf(3000L), raisedGoal.getCompletedAt());
+        DailyBookStats loweredGoal = repository.reconcileDailyCompletion(bookId, today, 1);
+        assertTrue(loweredGoal.isCompleted());
+        assertEquals(Integer.valueOf(2), loweredGoal.getGoalAtCompletion());
+        assertEquals(Long.valueOf(3000L), loweredGoal.getCompletedAt());
+    }
+    @Test
+    public void reconcileCompletionHandlesLoweringAndRaisingGoal() {
+        long bookId = insertBook("test-goal", "Goal");
+        long firstId = insertWord(bookId, "first", 10);
+        insertWord(bookId, "second", 20);
+        insertWord(bookId, "third", 30);
+        String today = "2026-12-21";
+        LearningRound round = repository.getOrCreateActiveRound(bookId, 3);
+
+        repository.confirmKnown(round.getId(), firstId, today, 3);
+        DailyBookStats incomplete = repository.getDailyBookStats(bookId, today);
+        assertEquals(1, incomplete.getLearnedCount());
+        assertFalse(incomplete.isCompleted());
+
+        now = 2_000L;
+        DailyBookStats raisedBeforeComplete = repository.reconcileDailyCompletion(bookId, today, 2);
+        assertFalse(raisedBeforeComplete.isCompleted());
+        assertNull(raisedBeforeComplete.getGoalAtCompletion());
+
+        now = 3_000L;
+        DailyBookStats loweredToReach = repository.reconcileDailyCompletion(bookId, today, 1);
+        assertTrue(loweredToReach.isCompleted());
+        assertEquals(Integer.valueOf(1), loweredToReach.getGoalAtCompletion());
+        assertEquals(Long.valueOf(3000L), loweredToReach.getCompletedAt());
+
+        now = 4_000L;
+        DailyBookStats raisedAfterComplete = repository.reconcileDailyCompletion(bookId, today, 3);
+        assertTrue(raisedAfterComplete.isCompleted());
+        assertEquals(Integer.valueOf(1), raisedAfterComplete.getGoalAtCompletion());
+        assertEquals(Long.valueOf(3000L), raisedAfterComplete.getCompletedAt());
+    }
+
+    @Test
+    public void finishingWholeBookCompletesDayBelowGoal() {
+        long bookId = insertBook("test-finished-book", "Finished Book");
+        long firstId = insertWord(bookId, "only-one", 10);
+        long secondId = insertWord(bookId, "only-two", 20);
+        String today = "2026-12-21";
+        LearningRound round = repository.getOrCreateActiveRound(bookId, 10);
+
+        repository.confirmKnown(round.getId(), firstId, today, 10);
+        assertFalse(repository.getDailyBookStats(bookId, today).isCompleted());
+
+        now = 2_000L;
+        RoundSnapshot snapshot = repository.confirmKnown(round.getId(), secondId, today, 10);
+        assertTrue(snapshot.getRound().isCompleted());
+
+        DailyBookStats stats = repository.getDailyBookStats(bookId, today);
+        assertTrue(stats.isCompleted());
+        assertEquals(2, stats.getLearnedCount());
+        assertEquals(Integer.valueOf(10), stats.getGoalAtCompletion());
+    }
+
+    @Test
+    public void queriesAggregateAcrossBooksAndDeduplicateStreakDates() {
+        String dayOne = "2026-12-19";
+        String dayTwo = "2026-12-20";
+        String dayThree = "2026-12-21";
+        long bookA = insertBook("test-query-a", "Query A");
+        long a1 = insertWord(bookA, "a1", 10);
+        long a2 = insertWord(bookA, "a2", 20);
+        insertWord(bookA, "a3", 30);
+        insertWord(bookA, "a4", 40);
+        long bookB = insertBook("test-query-b", "Query B");
+        long b1 = insertWord(bookB, "b1", 10);
+        long b2 = insertWord(bookB, "b2", 20);
+
+        LearningRound roundA = repository.getOrCreateActiveRound(bookA, 2);
+        repository.confirmKnown(roundA.getId(), a1, dayOne, 2);
+        repository.confirmKnown(roundA.getId(), a2, dayOne, 2);
+        LearningRound roundB = repository.getOrCreateActiveRound(bookB, 2);
+        repository.confirmKnown(roundB.getId(), b1, dayOne, 2);
+
+        BookLearningSummary summaryA = repository.getBookLearningSummary(bookA);
+        assertEquals(4, summaryA.getTotalCount());
+        assertEquals(2, summaryA.getMasteredCount());
+        assertEquals(2, summaryA.getRemainingCount());
+        BookLearningSummary summaryB = repository.getBookLearningSummary(bookB);
+        assertEquals(2, summaryB.getTotalCount());
+        assertEquals(1, summaryB.getMasteredCount());
+        assertEquals(1, summaryB.getRemainingCount());
+
+        TodayBookState todayA = repository.getTodayBookState(bookA, dayOne, 2);
+        TodayBookState todayB = repository.getTodayBookState(bookB, dayOne, 2);
+        assertTrue(todayA.isCompleted());
+        assertEquals(2, todayA.getLearnedCount());
+        assertFalse(todayB.isCompleted());
+        assertEquals(1, todayB.getLearnedCount());
+        assertFalse(todayA.isBookFinished());
+
+        repository.confirmKnown(roundB.getId(), b2, dayOne, 2);
+        assertTrue(repository.getTodayBookState(bookB, dayOne, 2).isCompleted());
+        assertEquals(Collections.singleton(LocalDate.parse(dayOne)),
+                repository.getCompletedDates());
+
+        insertCompletedDay(bookA, dayTwo, 1, 2, 5_000L);
+        insertCompletedDay(bookB, dayTwo, 2, 2, 6_000L);
+        insertCompletedDay(bookA, dayThree, 1, 2, 7_000L);
+
+        Set<LocalDate> completedDates = repository.getCompletedDates();
+        assertEquals(new LinkedHashSet<>(Arrays.asList(
+                LocalDate.parse(dayOne), LocalDate.parse(dayTwo), LocalDate.parse(dayThree))),
+                completedDates);
+        assertEquals(3, completedDates.size());
+
+        HomeDashboardState dashboard = repository.getHomeDashboardState(bookA, dayThree, 1);
+        assertEquals(3, dashboard.getStreakDays());
+        assertEquals(2, dashboard.getSummary().getRemainingCount());
+        assertEquals(2, dashboard.getEstimatedDays());
+        assertTrue(dashboard.getToday().isCompleted());
+        assertEquals(1, dashboard.getToday().getLearnedCount());
+    }
+    @Test
+    public void learnedReviewWordsSortByWrongCountRecencyAndSourceOrder() {
+        long bookId = insertBook("test-review", "Review");
+        long r1 = insertWord(bookId, "r1", 30);
+        long r2 = insertWord(bookId, "r2", 40);
+        long r3 = insertWord(bookId, "r3", 10);
+        long r4 = insertWord(bookId, "r4", 5);
+        long r5 = insertWord(bookId, "r5", 20);
+        long r6 = insertWord(bookId, "r6", 15);
+        long r7 = insertWord(bookId, "r7", 1);
+
+        insertLearningRow(r1, 1_000L, "2026-12-20", 2, 300L);
+        insertLearningRow(r2, 1_000L, "2026-12-20", 2, 500L);
+        insertLearningRow(r3, 1_000L, "2026-12-20", 2, null);
+        insertLearningRow(r4, 1_000L, "2026-12-20", 1, 900L);
+        insertLearningRow(r5, 1_000L, "2026-12-20", 2, null);
+        insertLearningRow(r6, 1_000L, "2026-12-20", 2, 500L);
+        insertLearningRow(r7, null, null, 5, 600L);
+
+        List<LearnedReviewWord> reviewWords = repository.getLearnedReviewWords(bookId);
+        assertEquals(Arrays.asList(r6, r2, r1, r3, r5, r4), reviewIds(reviewWords));
+        assertEquals(6, reviewWords.size());
+        assertEquals(2, reviewWords.get(0).getWrongCount());
+        assertEquals(Long.valueOf(500L), reviewWords.get(0).getLastWrongAt());
+        assertNull(reviewWords.get(3).getLastWrongAt());
+        assertEquals(1, reviewWords.get(5).getWrongCount());
+        assertEquals(Long.valueOf(900L), reviewWords.get(5).getLastWrongAt());
+        assertTrue(repository.getLearnedReviewWords(insertBook("test-empty-review", "Empty Review"))
+                .isEmpty());
+    }
+    private long insertBook(String code, String name) {
+        bookSortOrder++;
+        ContentValues values = new ContentValues();
+        values.put(CardFlowDatabaseHelper.COLUMN_CODE, code);
+        values.put(CardFlowDatabaseHelper.COLUMN_NAME, name);
+        values.put(CardFlowDatabaseHelper.COLUMN_SORT_ORDER, bookSortOrder);
+        return helper.getWritableDatabase().insertOrThrow(
+                CardFlowDatabaseHelper.TABLE_WORD_BOOKS, null, values);
+    }
+
+    private long insertWord(long bookId, String word, int sourceOrder) {
+        ContentValues values = new ContentValues();
+        values.put(CardFlowDatabaseHelper.COLUMN_BOOK_ID, bookId);
+        values.put(CardFlowDatabaseHelper.COLUMN_WORD, word);
+        values.put(CardFlowDatabaseHelper.COLUMN_NORMALIZED_WORD, word.toLowerCase());
+        values.put(CardFlowDatabaseHelper.COLUMN_PHONETIC, "/" + word + "/");
+        values.put(CardFlowDatabaseHelper.COLUMN_PART_OF_SPEECH, "n.");
+        values.put(CardFlowDatabaseHelper.COLUMN_MEANING, "meaning-" + word);
+        values.put(CardFlowDatabaseHelper.COLUMN_SOURCE_ORDER, sourceOrder);
+        return helper.getWritableDatabase().insertOrThrow(
+                CardFlowDatabaseHelper.TABLE_WORDS, null, values);
+    }
+
+    private void insertCompletedDay(long bookId, String date, int learnedCount,
+                                    int goal, long completedAt) {
+        ContentValues values = new ContentValues();
+        values.put(CardFlowDatabaseHelper.COLUMN_BOOK_ID, bookId);
+        values.put(CardFlowDatabaseHelper.COLUMN_STUDY_DATE, date);
+        values.put(CardFlowDatabaseHelper.COLUMN_LEARNED_COUNT, learnedCount);
+        values.put(CardFlowDatabaseHelper.COLUMN_COMPLETED, 1);
+        values.put(CardFlowDatabaseHelper.COLUMN_GOAL_AT_COMPLETION, goal);
+        values.put(CardFlowDatabaseHelper.COLUMN_COMPLETED_AT, completedAt);
+        helper.getWritableDatabase().insertOrThrow(
+                CardFlowDatabaseHelper.TABLE_DAILY_BOOK_STATS, null, values);
+    }
+
+    private void insertLearningRow(long wordId, Long learnedAt, String learnedDate,
+                                   int wrongCount, Long lastWrongAt) {
+        ContentValues values = new ContentValues();
+        values.put(CardFlowDatabaseHelper.COLUMN_WORD_ID, wordId);
+        if (learnedAt == null) {
+            values.putNull(CardFlowDatabaseHelper.COLUMN_LEARNED_AT);
+        } else {
+            values.put(CardFlowDatabaseHelper.COLUMN_LEARNED_AT, learnedAt);
+        }
+        if (learnedDate == null) {
+            values.putNull(CardFlowDatabaseHelper.COLUMN_LEARNED_DATE);
+        } else {
+            values.put(CardFlowDatabaseHelper.COLUMN_LEARNED_DATE, learnedDate);
+        }
+        values.put(CardFlowDatabaseHelper.COLUMN_WRONG_COUNT, wrongCount);
+        if (lastWrongAt == null) {
+            values.putNull(CardFlowDatabaseHelper.COLUMN_LAST_WRONG_AT);
+        } else {
+            values.put(CardFlowDatabaseHelper.COLUMN_LAST_WRONG_AT, lastWrongAt);
+        }
+        helper.getWritableDatabase().insertOrThrow(
+                CardFlowDatabaseHelper.TABLE_WORD_LEARNING, null, values);
+    }
+
+    private long queryLong(String sql, long... args) {
+        try (Cursor cursor = helper.getReadableDatabase().rawQuery(sql, stringArgs(args))) {
+            assertTrue("Expected one row for: " + sql, cursor.moveToFirst());
+            return cursor.getLong(0);
+        }
+    }
+
+    private Long queryNullableLong(String sql, long... args) {
+        try (Cursor cursor = helper.getReadableDatabase().rawQuery(sql, stringArgs(args))) {
+            assertTrue("Expected one row for: " + sql, cursor.moveToFirst());
+            return cursor.isNull(0) ? null : cursor.getLong(0);
+        }
+    }
+
+    private String queryString(String sql, long... args) {
+        try (Cursor cursor = helper.getReadableDatabase().rawQuery(sql, stringArgs(args))) {
+            assertTrue("Expected one row for: " + sql, cursor.moveToFirst());
+            return cursor.getString(0);
+        }
+    }
+
+    private static String[] stringArgs(long... args) {
+        if (args.length == 0) {
+            return null;
+        }
+        String[] values = new String[args.length];
+        for (int i = 0; i < args.length; i++) {
+            values[i] = String.valueOf(args[i]);
+        }
+        return values;
+    }
+
+    private static List<Long> pendingWordIds(RoundSnapshot snapshot) {
+        List<Long> ids = new ArrayList<>();
+        for (LearningRoundItem item : snapshot.getPendingItems()) {
+            ids.add(item.getWordId());
+        }
+        return ids;
+    }
+
+    private static List<Integer> pendingOrders(RoundSnapshot snapshot) {
+        List<Integer> orders = new ArrayList<>();
+        for (LearningRoundItem item : snapshot.getItems()) {
+            if (!item.isConfirmed()) {
+                orders.add(item.getPendingOrder());
+            }
+        }
+        Collections.sort(orders);
+        return orders;
+    }
+
+    private static LearningRoundItem findItem(RoundSnapshot snapshot, long wordId) {
+        for (LearningRoundItem item : snapshot.getItems()) {
+            if (item.getWordId() == wordId) {
+                return item;
+            }
+        }
+        throw new AssertionError("Missing round item: " + wordId);
+    }
+
+    private static List<Long> reviewIds(List<LearnedReviewWord> words) {
+        List<Long> ids = new ArrayList<>();
+        for (LearnedReviewWord word : words) {
+            ids.add(word.getWord().getId());
+        }
+        return ids;
+    }
+
+    private static void assertThrowsIllegalState(Runnable action) {
+        try {
+            action.run();
+            fail("Expected IllegalStateException");
+        } catch (IllegalStateException expected) {
+            assertNotNull(expected.getMessage());
+        }
+    }
+}

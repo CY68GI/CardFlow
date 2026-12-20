@@ -21,13 +21,17 @@ import java.util.Locale;
 public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
 
     public static final String DATABASE_NAME = "cardflow.db";
-    public static final int DATABASE_VERSION = 2;
+    public static final int DATABASE_VERSION = 3;
 
     static final String TABLE_WORD_BOOKS = "word_books";
     static final String TABLE_WORDS = "words";
     static final String TABLE_WORD_PROGRESS = "word_progress";
     static final String TABLE_STUDY_SESSIONS = "study_sessions";
     static final String TABLE_STUDY_SESSION_WORDS = "study_session_words";
+    static final String TABLE_WORD_LEARNING = "word_learning";
+    static final String TABLE_LEARNING_ROUNDS = "learning_rounds";
+    static final String TABLE_LEARNING_ROUND_ITEMS = "learning_round_items";
+    static final String TABLE_DAILY_BOOK_STATS = "daily_book_stats";
 
     static final String COLUMN_ID = "_id";
     static final String COLUMN_CODE = "code";
@@ -52,6 +56,23 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
     static final String COLUMN_POSITION = "position";
     static final String COLUMN_RATING = "rating";
 
+    static final String COLUMN_LEARNED_AT = "learned_at";
+    static final String COLUMN_LEARNED_DATE = "learned_date";
+    static final String COLUMN_WRONG_COUNT = "wrong_count";
+    static final String COLUMN_LAST_WRONG_AT = "last_wrong_at";
+    static final String COLUMN_INITIAL_COUNT = "initial_count";
+    static final String COLUMN_PENDING_COUNT = "pending_count";
+    static final String COLUMN_ROUND_ID = "round_id";
+    static final String COLUMN_INITIAL_POSITION = "initial_position";
+    static final String COLUMN_PENDING_ORDER = "pending_order";
+    static final String COLUMN_CONFIRMED = "confirmed";
+    static final String COLUMN_ROUND_WRONG_COUNT = "round_wrong_count";
+    static final String COLUMN_LAST_ATTEMPT_AT = "last_attempt_at";
+    static final String COLUMN_STUDY_DATE = "study_date";
+    static final String COLUMN_LEARNED_COUNT = "learned_count";
+    static final String COLUMN_COMPLETED = "completed";
+    static final String COLUMN_GOAL_AT_COMPLETION = "goal_at_completion";
+
     static final String STATUS_ACTIVE = "ACTIVE";
     static final String STATUS_COMPLETED = "COMPLETED";
 
@@ -70,10 +91,16 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
     };
 
     private final Context appContext;
+    private final boolean shouldSeedBuiltInWordBooks;
 
     public CardFlowDatabaseHelper(Context context) {
-        super(context, DATABASE_NAME, null, DATABASE_VERSION);
+        this(context, DATABASE_NAME, true);
+    }
+
+    CardFlowDatabaseHelper(Context context, String databaseName, boolean seedBuiltInWordBooks) {
+        super(context, databaseName, null, DATABASE_VERSION);
         this.appContext = context.getApplicationContext();
+        this.shouldSeedBuiltInWordBooks = seedBuiltInWordBooks;
     }
 
     @Override
@@ -86,7 +113,10 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
     public void onCreate(SQLiteDatabase db) {
         createWordbookSchema(db);
         createProgressSchema(db);
-        seedWordBooks(db);
+        createLearningSchema(db);
+        if (shouldSeedBuiltInWordBooks) {
+            seedWordBooks(db);
+        }
     }
 
     @Override
@@ -94,9 +124,13 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
         if (oldVersion < 2) {
             createProgressSchema(db);
         }
+        if (oldVersion < 3) {
+            createLearningSchema(db);
+            clearLegacyLearningData(db);
+        }
     }
 
-    private void createWordbookSchema(SQLiteDatabase db) {
+    static void createWordbookSchema(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_WORD_BOOKS + " ("
                 + COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + COLUMN_CODE + " TEXT NOT NULL UNIQUE, "
@@ -120,7 +154,7 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
                 + " (" + COLUMN_BOOK_ID + ", " + COLUMN_SOURCE_ORDER + ")");
     }
 
-    private void createProgressSchema(SQLiteDatabase db) {
+    static void createProgressSchema(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_WORD_PROGRESS + " ("
                 + COLUMN_WORD_ID + " INTEGER PRIMARY KEY, "
                 + COLUMN_STATUS + " TEXT NOT NULL CHECK (" + COLUMN_STATUS
@@ -159,6 +193,85 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
                 + TABLE_WORDS + "(" + COLUMN_ID + ") ON DELETE CASCADE)");
     }
 
+    static void createLearningSchema(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_WORD_LEARNING + " ("
+                + COLUMN_WORD_ID + " INTEGER PRIMARY KEY, "
+                + COLUMN_LEARNED_AT + " INTEGER, "
+                + COLUMN_LEARNED_DATE + " TEXT, "
+                + COLUMN_WRONG_COUNT + " INTEGER NOT NULL DEFAULT 0 CHECK ("
+                + COLUMN_WRONG_COUNT + " >= 0), "
+                + COLUMN_LAST_WRONG_AT + " INTEGER, "
+                + "FOREIGN KEY (" + COLUMN_WORD_ID + ") REFERENCES "
+                + TABLE_WORDS + "(" + COLUMN_ID + ") ON DELETE CASCADE)");
+
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_word_learning_learned_date ON "
+                + TABLE_WORD_LEARNING + " (" + COLUMN_LEARNED_DATE + ")");
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_LEARNING_ROUNDS + " ("
+                + COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + COLUMN_BOOK_ID + " INTEGER NOT NULL, "
+                + COLUMN_STATUS + " TEXT NOT NULL CHECK (" + COLUMN_STATUS
+                + " IN ('ACTIVE', 'COMPLETED')), "
+                + COLUMN_INITIAL_COUNT + " INTEGER NOT NULL CHECK ("
+                + COLUMN_INITIAL_COUNT + " > 0), "
+                + COLUMN_PENDING_COUNT + " INTEGER NOT NULL CHECK ("
+                + COLUMN_PENDING_COUNT + " >= 0 AND " + COLUMN_PENDING_COUNT
+                + " <= " + COLUMN_INITIAL_COUNT + "), "
+                + COLUMN_CREATED_AT + " INTEGER NOT NULL, "
+                + COLUMN_COMPLETED_AT + " INTEGER, "
+                + "FOREIGN KEY (" + COLUMN_BOOK_ID + ") REFERENCES "
+                + TABLE_WORD_BOOKS + "(" + COLUMN_ID + ") ON DELETE CASCADE)");
+
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_round_per_book ON "
+                + TABLE_LEARNING_ROUNDS + " (" + COLUMN_BOOK_ID + ") WHERE "
+                + COLUMN_STATUS + " = 'ACTIVE'");
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_LEARNING_ROUND_ITEMS + " ("
+                + COLUMN_ROUND_ID + " INTEGER NOT NULL, "
+                + COLUMN_WORD_ID + " INTEGER NOT NULL, "
+                + COLUMN_INITIAL_POSITION + " INTEGER NOT NULL CHECK ("
+                + COLUMN_INITIAL_POSITION + " >= 0), "
+                + COLUMN_PENDING_ORDER + " INTEGER NOT NULL CHECK ("
+                + COLUMN_PENDING_ORDER + " >= 0), "
+                + COLUMN_CONFIRMED + " INTEGER NOT NULL DEFAULT 0 CHECK ("
+                + COLUMN_CONFIRMED + " IN (0, 1)), "
+                + COLUMN_ROUND_WRONG_COUNT + " INTEGER NOT NULL DEFAULT 0 CHECK ("
+                + COLUMN_ROUND_WRONG_COUNT + " >= 0), "
+                + COLUMN_LAST_ATTEMPT_AT + " INTEGER, "
+                + "PRIMARY KEY (" + COLUMN_ROUND_ID + ", " + COLUMN_WORD_ID + "), "
+                + "UNIQUE (" + COLUMN_ROUND_ID + ", " + COLUMN_INITIAL_POSITION + "), "
+                + "UNIQUE (" + COLUMN_ROUND_ID + ", " + COLUMN_PENDING_ORDER + "), "
+                + "FOREIGN KEY (" + COLUMN_ROUND_ID + ") REFERENCES "
+                + TABLE_LEARNING_ROUNDS + "(" + COLUMN_ID + ") ON DELETE CASCADE, "
+                + "FOREIGN KEY (" + COLUMN_WORD_ID + ") REFERENCES "
+                + TABLE_WORDS + "(" + COLUMN_ID + ") ON DELETE CASCADE)");
+
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_learning_round_items_word ON "
+                + TABLE_LEARNING_ROUND_ITEMS + " (" + COLUMN_WORD_ID + ")");
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_DAILY_BOOK_STATS + " ("
+                + COLUMN_BOOK_ID + " INTEGER NOT NULL, "
+                + COLUMN_STUDY_DATE + " TEXT NOT NULL, "
+                + COLUMN_LEARNED_COUNT + " INTEGER NOT NULL DEFAULT 0 CHECK ("
+                + COLUMN_LEARNED_COUNT + " >= 0), "
+                + COLUMN_COMPLETED + " INTEGER NOT NULL DEFAULT 0 CHECK ("
+                + COLUMN_COMPLETED + " IN (0, 1)), "
+                + COLUMN_GOAL_AT_COMPLETION + " INTEGER, "
+                + COLUMN_COMPLETED_AT + " INTEGER, "
+                + "PRIMARY KEY (" + COLUMN_BOOK_ID + ", " + COLUMN_STUDY_DATE + "), "
+                + "FOREIGN KEY (" + COLUMN_BOOK_ID + ") REFERENCES "
+                + TABLE_WORD_BOOKS + "(" + COLUMN_ID + ") ON DELETE CASCADE)");
+
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_daily_book_stats_completed_date ON "
+                + TABLE_DAILY_BOOK_STATS + " (" + COLUMN_STUDY_DATE + ") WHERE "
+                + COLUMN_COMPLETED + " = 1");
+    }
+
+    static void clearLegacyLearningData(SQLiteDatabase db) {
+        db.execSQL("DELETE FROM " + TABLE_STUDY_SESSION_WORDS);
+        db.execSQL("DELETE FROM " + TABLE_STUDY_SESSIONS);
+        db.execSQL("DELETE FROM " + TABLE_WORD_PROGRESS);
+    }
     public List<WordBook> getWordBooks() {
         List<WordBook> books = new ArrayList<>();
         String sql = "SELECT b." + COLUMN_ID + ", b." + COLUMN_CODE + ", b." + COLUMN_NAME
