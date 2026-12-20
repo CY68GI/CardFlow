@@ -15,7 +15,7 @@
 
 - [x] 3.1 新增仅依赖 Python 标准库的 `tools/sync_gitee.py`：校验主仓为 SHA-256、导出 `main` 到临时 SHA-1 裸仓、快速导入后推送到指定 Gitee 地址并核对远端 SHA-1；用 `--help` 和本地临时 SHA-1 裸仓验证成功路径，确认相同历史二次转换哈希一致、新增提交后转换可 fast-forward
 - [x] 3.2 运行 `git diff --check` 与 `git status --short`，暂存工程、忽略规则、OpenSpec 规划与镜像脚本并创建 SHA-256 基线提交；用 `git show --stat --oneline HEAD` 确认不含 `local.properties`、`.gradle/`、`.idea/` 或 `build/` 产物，并确认本地 `HEAD` 为 64 位 SHA-256
-- [ ] 3.3 执行 `git push -u origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；用 `git ls-remote origin refs/heads/main` 确认 GitHub 哈希等于本地 SHA-256 `HEAD`，确认 Gitee 哈希等于脚本报告的 40 位镜像 SHA-1，并再次运行脚本确认相同主仓历史生成同一镜像哈希且同步成功
+- [x] 3.3 执行 `git push -u origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；用 `git ls-remote origin refs/heads/main` 确认 GitHub 哈希等于本地 SHA-256 `HEAD`，确认 Gitee 哈希等于脚本报告的 40 位镜像 SHA-1，并再次运行脚本确认相同主仓历史生成同一镜像哈希且同步成功
 
 ## Workflow follow-up
 
