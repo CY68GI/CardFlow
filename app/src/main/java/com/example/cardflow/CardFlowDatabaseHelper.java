@@ -119,6 +119,44 @@ public final class CardFlowDatabaseHelper extends SQLiteOpenHelper {
         return books;
     }
 
+    public List<Word> getWordsForBook(long bookId) {
+        List<Word> words = new ArrayList<>();
+        String sql = "SELECT " + COLUMN_ID + ", " + COLUMN_WORD + ", " + COLUMN_PHONETIC
+                + ", " + COLUMN_PART_OF_SPEECH + ", " + COLUMN_MEANING + ", "
+                + COLUMN_SOURCE_ORDER + " FROM " + TABLE_WORDS
+                + " WHERE " + COLUMN_BOOK_ID + " = ?"
+                + " ORDER BY " + COLUMN_SOURCE_ORDER + " ASC, " + COLUMN_ID + " ASC";
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                sql, new String[]{String.valueOf(bookId)})) {
+            while (cursor.moveToNext()) {
+                words.add(readWord(cursor));
+            }
+        }
+        return words;
+    }
+
+    public Word getWordById(long wordId) {
+        String sql = "SELECT " + COLUMN_ID + ", " + COLUMN_WORD + ", " + COLUMN_PHONETIC
+                + ", " + COLUMN_PART_OF_SPEECH + ", " + COLUMN_MEANING + ", "
+                + COLUMN_SOURCE_ORDER + " FROM " + TABLE_WORDS + " WHERE " + COLUMN_ID + " = ?";
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                sql, new String[]{String.valueOf(wordId)})) {
+            if (cursor.moveToFirst()) {
+                return readWord(cursor);
+            }
+        }
+        return null;
+    }
+
+    private static Word readWord(Cursor cursor) {
+        return new Word(
+                cursor.getLong(0),
+                cursor.getString(1),
+                cursor.getString(2),
+                cursor.getString(3),
+                cursor.getString(4),
+                cursor.getInt(5));
+    }
     private void seedWordBooks(SQLiteDatabase db) {
         db.beginTransaction();
         try {

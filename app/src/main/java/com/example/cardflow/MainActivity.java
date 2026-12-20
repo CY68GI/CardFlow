@@ -1,5 +1,6 @@
 package com.example.cardflow;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
@@ -10,12 +11,15 @@ import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+
+import com.google.android.material.button.MaterialButton;
 
 import java.util.Collections;
 import java.util.List;
@@ -40,10 +44,13 @@ public class MainActivity extends AppCompatActivity {
     private RadioButton cet4Button;
     private RadioButton cet6Button;
     private TextView errorText;
+    private MaterialButton startStudyButton;
 
     private List<WordBook> wordBooks = Collections.emptyList();
     private boolean updatingSelection;
+    private boolean studyLaunchInProgress;
     private int loadRequestId;
+    private int studyRequestId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,12 +75,14 @@ public class MainActivity extends AppCompatActivity {
 
         bindViews();
         setupBookSelection();
+        setupStartButton();
         loadWordBooks();
     }
 
     @Override
     protected void onDestroy() {
         loadRequestId++;
+        studyRequestId++;
         databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -88,6 +97,7 @@ public class MainActivity extends AppCompatActivity {
         cet4Button = findViewById(R.id.wordbook_cet4);
         cet6Button = findViewById(R.id.wordbook_cet6);
         errorText = findViewById(R.id.wordbook_error_text);
+        startStudyButton = findViewById(R.id.start_study_button);
     }
 
     private void setupBookSelection() {
@@ -101,6 +111,10 @@ public class MainActivity extends AppCompatActivity {
                 saveSelectedBookCode(selected.getCode());
             }
         });
+    }
+
+    private void setupStartButton() {
+        startStudyButton.setOnClickListener(view -> startStudyRound());
     }
 
     private void loadWordBooks() {
@@ -163,6 +177,63 @@ public class MainActivity extends AppCompatActivity {
         showReady();
     }
 
+    private void startStudyRound() {
+        if (studyLaunchInProgress) {
+            return;
+        }
+        WordBook selectedBook = findBookByCode(getSavedBookCode());
+        if (selectedBook == null) {
+            return;
+        }
+
+        studyLaunchInProgress = true;
+        startStudyButton.setEnabled(false);
+        final int requestId = ++studyRequestId;
+        databaseExecutor.execute(() -> {
+            try {
+                List<Word> candidates;
+                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                try {
+                    candidates = helper.getWordsForBook(selectedBook.getId());
+                } finally {
+                    helper.close();
+                }
+                List<Word> selectedWords = StudyQueuePolicy.selectWords(candidates);
+
+                mainHandler.post(() -> {
+                    if (requestId != studyRequestId || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    studyLaunchInProgress = false;
+                    startStudyButton.setEnabled(true);
+                    if (selectedWords.isEmpty()) {
+                        Toast.makeText(this, R.string.study_no_words, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    long[] wordIds = new long[selectedWords.size()];
+                    for (int index = 0; index < selectedWords.size(); index++) {
+                        wordIds[index] = selectedWords.get(index).getId();
+                    }
+                    Intent intent = new Intent(MainActivity.this, StudyActivity.class);
+                    intent.putExtra(StudyActivity.EXTRA_BOOK_ID, selectedBook.getId());
+                    intent.putExtra(StudyActivity.EXTRA_WORD_IDS, wordIds);
+                    startActivity(intent);
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to build study queue", error);
+                mainHandler.post(() -> {
+                    if (requestId != studyRequestId || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    studyLaunchInProgress = false;
+                    startStudyButton.setEnabled(true);
+                    Toast.makeText(this, R.string.study_load_failed, Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
     private boolean hasBothBooks(List<WordBook> books) {
         return findBookByCode(books, "cet4") != null && findBookByCode(books, "cet6") != null;
     }
@@ -215,6 +286,7 @@ public class MainActivity extends AppCompatActivity {
         loadingText.setVisibility(View.VISIBLE);
         wordbookContent.setVisibility(View.GONE);
         errorText.setVisibility(View.GONE);
+        startStudyButton.setEnabled(false);
     }
 
     private void showReady() {
@@ -222,12 +294,14 @@ public class MainActivity extends AppCompatActivity {
         loadingText.setVisibility(View.GONE);
         errorText.setVisibility(View.GONE);
         wordbookContent.setVisibility(View.VISIBLE);
+        startStudyButton.setEnabled(true);
     }
 
     private void showError() {
         loadingProgress.setVisibility(View.GONE);
         loadingText.setVisibility(View.GONE);
         wordbookContent.setVisibility(View.GONE);
+        startStudyButton.setEnabled(false);
         errorText.setText(R.string.wordbook_prepare_failed);
         errorText.setVisibility(View.VISIBLE);
     }

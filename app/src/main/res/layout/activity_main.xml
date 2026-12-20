@@ -85,6 +85,13 @@
                 android:text="@string/wordbook_cet6"
                 android:textSize="18sp" />
         </RadioGroup>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/start_study_button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/start_study" />
     </LinearLayout>
 
     <TextView

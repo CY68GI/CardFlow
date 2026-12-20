@@ -8,4 +8,19 @@
     <string name="wordbook_cet6">CET6</string>
     <string name="wordbook_option_format">%1$s（%2$d 词）</string>
     <string name="current_wordbook_format">当前词书：%1$s</string>
+    <string name="start_study">开始学习</string>
+    <string name="study_loading">正在加载单词…</string>
+    <string name="study_load_failed">加载学习内容失败，请返回首页重试。</string>
+    <string name="study_no_words">当前词书没有可学习的单词。</string>
+    <string name="study_progress_format">第 %1$d / %2$d 张</string>
+    <string name="show_answer">显示答案</string>
+    <string name="rating_unknown">不认识</string>
+    <string name="rating_unclear">模糊</string>
+    <string name="rating_known">认识</string>
+    <string name="summary_title">本轮完成</string>
+    <string name="summary_total_format">本轮总数：%1$d</string>
+    <string name="summary_unknown_format">不认识：%1$d</string>
+    <string name="summary_unclear_format">模糊：%1$d</string>
+    <string name="summary_known_format">认识：%1$d</string>
+    <string name="back_to_home">返回首页</string>
 </resources>

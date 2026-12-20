@@ -21,6 +21,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".StudyActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".SummaryActivity"
+            android:exported="false" />
     </application>
 
 </manifest>
