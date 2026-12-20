@@ -15,7 +15,7 @@
 
 - [x] 3.1 在首页加入“开始学习”按钮：词书无可用新词时停留在首页并提示，有词时带当前词书和最多 10 个词卡 ID 进入 `StudyActivity`；用空队列单测与模拟器正常词书分别验证两条分支
 - [x] 3.2 在 Pixel 8 / API 37 模拟器连续完成两轮学习流程，覆盖查看答案、三种评价、非空与缺失字段、快速点击、最后一词进入总结和返回首页；运行 `gradlew.bat testDebugUnitTest` 与 `gradlew.bat assembleDebug` 全部通过
-- [ ] 3.3 检查 `git diff --check` 与 `git status --short`，提交本计划改动并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；核对工作区干净、GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
+- [x] 3.3 检查 `git diff --check` 与 `git status --short`，提交本计划改动并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；核对工作区干净、GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
 
 ## Workflow follow-up
 
