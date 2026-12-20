@@ -15,7 +15,7 @@
 
 - [x] 3.1 对 2.1–2.3 发现的规格偏差逐项修复且不扩展功能范围；每项修复后重跑受影响单元测试、`gradlew.bat assembleDebug` 和对应模拟器路径，确认无回归并保留可核对提交
 - [x] 3.2 编写根目录 `README.md`，包含项目简介、当前功能、非目标、环境与 Pixel 8 / API 37 AVD、实际可用的构建/测试/安装命令、词库预处理说明、GitHub 主仓与 Gitee 镜像流程和三分钟演示脚本；逐条核对文档不含密钥且命令与当前工程一致
-- [ ] 3.3 执行最终交付检查：`git status --short` 无意外文件、`git diff --check` 通过、`gradlew.bat testDebugUnitTest` 与 `gradlew.bat assembleDebug` 通过、模拟器演示脚本可走通；提交最终改动并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；用 `git ls-remote` 确认 GitHub 哈希等于本地 SHA-256 `HEAD`，且 Gitee 哈希等于脚本报告的 SHA-1 镜像
+- [x] 3.3 执行最终交付检查：`git status --short` 无意外文件、`git diff --check` 通过、`gradlew.bat testDebugUnitTest` 与 `gradlew.bat assembleDebug` 通过、模拟器演示脚本可走通；提交最终改动并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；用 `git ls-remote` 确认 GitHub 哈希等于本地 SHA-256 `HEAD`，且 Gitee 哈希等于脚本报告的 SHA-1 镜像
 
 ## Workflow follow-up
 
