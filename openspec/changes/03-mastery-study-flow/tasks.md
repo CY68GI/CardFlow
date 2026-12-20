@@ -16,7 +16,7 @@
 ## 3. 收口与提交
 
 - [x] 3.1 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 和 Pixel 8 学习循环走查（含 5 词轮次、`记错了`/`不认识`重排、强停恢复、完成清单）；确认无旧结果页跳转
-- [ ] 3.2 检查 `git diff --check`、`git status --short`，提交改动并推送 `origin main`、运行 `python tools/sync_gitee.py`，核对 GitHub/Gitee 哈希
+- [x] 3.2 检查 `git diff --check`、`git status --short`，提交改动并推送 `origin main`、运行 `python tools/sync_gitee.py`，核对 GitHub/Gitee 哈希
 
 ## Workflow follow-up
 
