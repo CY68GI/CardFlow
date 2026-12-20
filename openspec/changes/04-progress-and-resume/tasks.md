@@ -16,7 +16,7 @@
 
 - [x] 3.1 验证中途返回首页再点击“继续学习”会回到下一张未评价卡片、已答卡片不重复；验证 CET4 未完成时切换 CET6 再切回 CET4，原队列与位置仍保留
 - [x] 3.2 验证评价并看到下一张后立即强停应用，重开后首页显示“继续学习”并从同一队列下一张恢复；再验证旋转屏幕后以数据库状态恢复，未出现重复或漏卡
-- [ ] 3.3 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 和 Pixel 8 / API 37 完整续学走查，检查 `git diff --check` 后提交并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；确认 GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
+- [x] 3.3 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 和 Pixel 8 / API 37 完整续学走查，检查 `git diff --check` 后提交并推送到 `origin main`，运行 `python tools/sync_gitee.py` 同步 Gitee；确认 GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
 
 ## Workflow follow-up
 
