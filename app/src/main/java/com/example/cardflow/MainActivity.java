@@ -40,17 +40,20 @@ public class MainActivity extends AppCompatActivity {
     private TextView loadingText;
     private View wordbookContent;
     private TextView currentWordbookText;
+    private TextView homeProgressText;
     private RadioGroup wordbookGroup;
     private RadioButton cet4Button;
     private RadioButton cet6Button;
     private TextView errorText;
     private MaterialButton startStudyButton;
+    private TextView homeStudyMessage;
 
     private List<WordBook> wordBooks = Collections.emptyList();
     private boolean updatingSelection;
     private boolean studyLaunchInProgress;
     private int loadRequestId;
     private int studyRequestId;
+    private int progressRequestId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -80,9 +83,18 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (!wordBooks.isEmpty()) {
+            refreshCurrentBookState();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         loadRequestId++;
         studyRequestId++;
+        progressRequestId++;
         databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -93,11 +105,13 @@ public class MainActivity extends AppCompatActivity {
         loadingText = findViewById(R.id.wordbook_loading_text);
         wordbookContent = findViewById(R.id.wordbook_content);
         currentWordbookText = findViewById(R.id.current_wordbook_text);
+        homeProgressText = findViewById(R.id.home_progress_text);
         wordbookGroup = findViewById(R.id.wordbook_group);
         cet4Button = findViewById(R.id.wordbook_cet4);
         cet6Button = findViewById(R.id.wordbook_cet6);
         errorText = findViewById(R.id.wordbook_error_text);
         startStudyButton = findViewById(R.id.start_study_button);
+        homeStudyMessage = findViewById(R.id.home_study_message);
     }
 
     private void setupBookSelection() {
@@ -109,6 +123,7 @@ public class MainActivity extends AppCompatActivity {
             if (selected != null) {
                 showSelectedBook(selected);
                 saveSelectedBookCode(selected.getCode());
+                refreshCurrentBookState();
             }
         });
     }
@@ -175,6 +190,82 @@ public class MainActivity extends AppCompatActivity {
         showSelectedBook(selected);
         updatingSelection = false;
         showReady();
+        refreshCurrentBookState();
+    }
+
+    private void refreshCurrentBookState() {
+        WordBook selected = findBookByCode(getSavedBookCode());
+        if (selected == null) {
+            return;
+        }
+
+        final int requestId = ++progressRequestId;
+        final String bookCode = selected.getCode();
+        final long bookId = selected.getId();
+        startStudyButton.setEnabled(false);
+        homeStudyMessage.setVisibility(View.GONE);
+        homeProgressText.setText(R.string.home_progress_loading);
+
+        databaseExecutor.execute(() -> {
+            try {
+                BookProgress progress;
+                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                try {
+                    progress = helper.getBookProgress(bookId);
+                } finally {
+                    helper.close();
+                }
+                mainHandler.post(() -> {
+                    if (!isCurrentProgressRequest(requestId, bookCode)) {
+                        return;
+                    }
+                    applyBookProgress(progress);
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to read book progress", error);
+                mainHandler.post(() -> {
+                    if (!isCurrentProgressRequest(requestId, bookCode)) {
+                        return;
+                    }
+                    homeProgressText.setText(R.string.progress_load_failed);
+                    startStudyButton.setEnabled(false);
+                    homeStudyMessage.setVisibility(View.GONE);
+                });
+            }
+        });
+    }
+
+    private boolean isCurrentProgressRequest(int requestId, String bookCode) {
+        return requestId == progressRequestId
+                && bookCode.equals(getSavedBookCode())
+                && !isFinishing()
+                && !isDestroyed();
+    }
+
+    private void applyBookProgress(BookProgress progress) {
+        homeProgressText.setText(getString(
+                R.string.book_progress_format,
+                progress.getKnownCount(),
+                progress.getWeakCount(),
+                progress.getUnseenCount()));
+
+        if (progress.hasActiveSession()) {
+            startStudyButton.setText(getString(
+                    R.string.continue_study_format,
+                    progress.getActiveCurrentNumber(),
+                    progress.getActiveTotalCount()));
+            startStudyButton.setEnabled(true);
+            homeStudyMessage.setVisibility(View.GONE);
+        } else if (progress.getUnseenCount() > 0) {
+            startStudyButton.setText(R.string.start_study);
+            startStudyButton.setEnabled(true);
+            homeStudyMessage.setVisibility(View.GONE);
+        } else {
+            startStudyButton.setText(R.string.start_study);
+            startStudyButton.setEnabled(false);
+            homeStudyMessage.setText(R.string.study_no_words);
+            homeStudyMessage.setVisibility(View.VISIBLE);
+        }
     }
 
     private void startStudyRound() {
@@ -189,46 +280,47 @@ public class MainActivity extends AppCompatActivity {
         studyLaunchInProgress = true;
         startStudyButton.setEnabled(false);
         final int requestId = ++studyRequestId;
+        final String bookCode = selectedBook.getCode();
         databaseExecutor.execute(() -> {
             try {
-                List<Word> candidates;
+                StudySession session;
                 CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
                 try {
-                    candidates = helper.getWordsForBook(selectedBook.getId());
+                    session = helper.getOrCreateActiveSession(selectedBook.getId());
                 } finally {
                     helper.close();
                 }
-                List<Word> selectedWords = StudyQueuePolicy.selectWords(candidates);
 
                 mainHandler.post(() -> {
                     if (requestId != studyRequestId || isFinishing() || isDestroyed()) {
                         return;
                     }
                     studyLaunchInProgress = false;
-                    startStudyButton.setEnabled(true);
-                    if (selectedWords.isEmpty()) {
+                    if (!bookCode.equals(getSavedBookCode())) {
+                        return;
+                    }
+                    if (session == null) {
                         Toast.makeText(this, R.string.study_no_words, Toast.LENGTH_SHORT).show();
+                        refreshCurrentBookState();
                         return;
                     }
 
-                    long[] wordIds = new long[selectedWords.size()];
-                    for (int index = 0; index < selectedWords.size(); index++) {
-                        wordIds[index] = selectedWords.get(index).getId();
-                    }
                     Intent intent = new Intent(MainActivity.this, StudyActivity.class);
                     intent.putExtra(StudyActivity.EXTRA_BOOK_ID, selectedBook.getId());
-                    intent.putExtra(StudyActivity.EXTRA_WORD_IDS, wordIds);
+                    intent.putExtra(StudyActivity.EXTRA_SESSION_ID, session.getId());
                     startActivity(intent);
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to build study queue", error);
+                Log.e(TAG, "Unable to start study session", error);
                 mainHandler.post(() -> {
                     if (requestId != studyRequestId || isFinishing() || isDestroyed()) {
                         return;
                     }
                     studyLaunchInProgress = false;
-                    startStudyButton.setEnabled(true);
                     Toast.makeText(this, R.string.study_load_failed, Toast.LENGTH_SHORT).show();
+                    if (bookCode.equals(getSavedBookCode())) {
+                        refreshCurrentBookState();
+                    }
                 });
             }
         });
@@ -294,7 +386,9 @@ public class MainActivity extends AppCompatActivity {
         loadingText.setVisibility(View.GONE);
         errorText.setVisibility(View.GONE);
         wordbookContent.setVisibility(View.VISIBLE);
-        startStudyButton.setEnabled(true);
+        homeProgressText.setText(R.string.home_progress_loading);
+        homeStudyMessage.setVisibility(View.GONE);
+        startStudyButton.setEnabled(false);
     }
 
     private void showError() {

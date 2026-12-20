@@ -8,9 +8,14 @@
     <string name="wordbook_cet6">CET6</string>
     <string name="wordbook_option_format">%1$s（%2$d 词）</string>
     <string name="current_wordbook_format">当前词书：%1$s</string>
+    <string name="home_progress_loading">正在读取学习进度…</string>
+    <string name="progress_load_failed">读取学习进度失败，请稍后重试。</string>
+    <string name="book_progress_format">已认识 %1$d · 待加强 %2$d · 未学习 %3$d</string>
     <string name="start_study">开始学习</string>
+    <string name="continue_study_format">继续学习（第 %1$d / %2$d 张）</string>
     <string name="study_loading">正在加载单词…</string>
     <string name="study_load_failed">加载学习内容失败，请返回首页重试。</string>
+    <string name="study_save_failed">保存评价失败，请重试。</string>
     <string name="study_no_words">当前词书没有可学习的单词。</string>
     <string name="study_progress_format">第 %1$d / %2$d 张</string>
     <string name="show_answer">显示答案</string>

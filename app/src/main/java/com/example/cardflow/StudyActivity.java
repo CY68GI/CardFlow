@@ -17,19 +17,17 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.button.MaterialButton;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class StudyActivity extends AppCompatActivity {
 
     public static final String EXTRA_BOOK_ID = "com.example.cardflow.extra.BOOK_ID";
-    public static final String EXTRA_WORD_IDS = "com.example.cardflow.extra.WORD_IDS";
+    public static final String EXTRA_SESSION_ID = "com.example.cardflow.extra.SESSION_ID";
 
     private static final String TAG = "StudyActivity";
 
-    private final ExecutorService loadExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService databaseExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private TextView progressText;
@@ -44,8 +42,10 @@ public class StudyActivity extends AppCompatActivity {
     private MaterialButton unclearButton;
     private MaterialButton knownButton;
 
-    private StudyRound studyRound;
-    private int loadRequestId;
+    private StudySession session;
+    private boolean answerRevealed;
+    private boolean savingRating;
+    private int operationRequestId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,13 +55,13 @@ public class StudyActivity extends AppCompatActivity {
         applyWindowInsets(findViewById(R.id.study_root));
         bindViews();
         setupListeners();
-        loadRound();
+        loadSession();
     }
 
     @Override
     protected void onDestroy() {
-        loadRequestId++;
-        loadExecutor.shutdownNow();
+        operationRequestId++;
+        databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -103,45 +103,40 @@ public class StudyActivity extends AppCompatActivity {
         knownButton.setOnClickListener(view -> submitRating(Rating.KNOWN));
     }
 
-    private void loadRound() {
-        final long[] wordIds = getIntent().getLongArrayExtra(EXTRA_WORD_IDS);
-        if (wordIds == null || wordIds.length == 0) {
+    private void loadSession() {
+        final long sessionId = getIntent().getLongExtra(EXTRA_SESSION_ID, -1L);
+        if (sessionId <= 0) {
             showLoadFailure();
             return;
         }
 
         showLoading();
-        final int requestId = ++loadRequestId;
-        loadExecutor.execute(() -> {
+        final int requestId = ++operationRequestId;
+        databaseExecutor.execute(() -> {
             try {
-                List<Word> loadedWords = new ArrayList<>();
+                StudySession loadedSession;
                 CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
                 try {
-                    for (long wordId : wordIds) {
-                        Word word = helper.getWordById(wordId);
-                        if (word != null) {
-                            loadedWords.add(word);
-                        }
-                    }
+                    loadedSession = helper.getSessionById(sessionId);
                 } finally {
                     helper.close();
                 }
 
                 mainHandler.post(() -> {
-                    if (requestId != loadRequestId || isFinishing() || isDestroyed()) {
+                    if (requestId != operationRequestId || isFinishing() || isDestroyed()) {
                         return;
                     }
-                    if (loadedWords.size() != wordIds.length || loadedWords.isEmpty()) {
+                    if (loadedSession == null || !loadedSession.isActive()) {
                         showLoadFailure();
                         return;
                     }
-                    studyRound = new StudyRound(loadedWords);
+                    session = loadedSession;
                     renderCurrentCard();
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to load study words", error);
+                Log.e(TAG, "Unable to load study session", error);
                 mainHandler.post(() -> {
-                    if (requestId == loadRequestId && !isFinishing() && !isDestroyed()) {
+                    if (requestId == operationRequestId && !isFinishing() && !isDestroyed()) {
                         showLoadFailure();
                     }
                 });
@@ -150,6 +145,9 @@ public class StudyActivity extends AppCompatActivity {
     }
 
     private void showLoading() {
+        session = null;
+        answerRevealed = false;
+        savingRating = false;
         progressText.setText(R.string.study_loading);
         wordText.setText("");
         answerContainer.setVisibility(View.GONE);
@@ -159,15 +157,17 @@ public class StudyActivity extends AppCompatActivity {
     }
 
     private void renderCurrentCard() {
-        Word word = studyRound.getCurrentWord();
+        Word word = session.getCurrentWord();
         if (word == null) {
             return;
         }
 
+        answerRevealed = false;
+        savingRating = false;
         progressText.setText(getString(
                 R.string.study_progress_format,
-                studyRound.getCurrentNumber(),
-                studyRound.getTotal()));
+                session.getCurrentNumber(),
+                session.getTotalCount()));
         wordText.setText(word.getWord());
         phoneticText.setText(word.getPhonetic());
         partOfSpeechText.setText(word.getPartOfSpeech());
@@ -181,12 +181,15 @@ public class StudyActivity extends AppCompatActivity {
     }
 
     private void revealAnswer() {
-        if (studyRound == null || studyRound.isFinished() || studyRound.isAnswerRevealed()) {
+        if (session == null || !session.isActive() || answerRevealed || savingRating) {
             return;
         }
 
-        studyRound.revealAnswer();
-        Word word = studyRound.getCurrentWord();
+        answerRevealed = true;
+        Word word = session.getCurrentWord();
+        if (word == null) {
+            return;
+        }
         phoneticText.setVisibility(hasText(word.getPhonetic()) ? View.VISIBLE : View.GONE);
         partOfSpeechText.setVisibility(hasText(word.getPartOfSpeech()) ? View.VISIBLE : View.GONE);
         meaningText.setVisibility(View.VISIBLE);
@@ -197,29 +200,67 @@ public class StudyActivity extends AppCompatActivity {
     }
 
     private void submitRating(Rating rating) {
-        if (studyRound == null || studyRound.isFinished() || !studyRound.isAnswerRevealed()) {
+        if (session == null || !session.isActive() || savingRating || !answerRevealed) {
+            return;
+        }
+        final Word expectedWord = session.getCurrentWord();
+        if (expectedWord == null) {
             return;
         }
 
+        savingRating = true;
         setRatingButtonsEnabled(false);
-        if (!studyRound.recordRating(rating)) {
-            setRatingButtonsEnabled(true);
-            return;
-        }
+        final long sessionId = session.getId();
+        final int expectedPosition = session.getCurrentIndex();
+        final int requestId = ++operationRequestId;
+        databaseExecutor.execute(() -> {
+            try {
+                StudySession updatedSession;
+                CardFlowDatabaseHelper helper = new CardFlowDatabaseHelper(getApplicationContext());
+                try {
+                    updatedSession = helper.saveRating(
+                            sessionId, expectedPosition, expectedWord.getId(), rating);
+                } finally {
+                    helper.close();
+                }
 
-        if (studyRound.isFinished()) {
-            launchSummary();
-        } else {
-            renderCurrentCard();
-        }
+                mainHandler.post(() -> {
+                    if (requestId != operationRequestId || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    savingRating = false;
+                    if (updatedSession == null) {
+                        setRatingButtonsEnabled(true);
+                        Toast.makeText(this, R.string.study_save_failed, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    session = updatedSession;
+                    if (session.isActive()) {
+                        renderCurrentCard();
+                    } else {
+                        launchSummary();
+                    }
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to save rating", error);
+                mainHandler.post(() -> {
+                    if (requestId != operationRequestId || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    savingRating = false;
+                    setRatingButtonsEnabled(true);
+                    Toast.makeText(this, R.string.study_save_failed, Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
     }
 
     private void launchSummary() {
         Intent intent = new Intent(this, SummaryActivity.class);
-        intent.putExtra(SummaryActivity.EXTRA_TOTAL, studyRound.getTotal());
-        intent.putExtra(SummaryActivity.EXTRA_UNKNOWN, studyRound.getUnknownCount());
-        intent.putExtra(SummaryActivity.EXTRA_UNCLEAR, studyRound.getUnclearCount());
-        intent.putExtra(SummaryActivity.EXTRA_KNOWN, studyRound.getKnownCount());
+        intent.putExtra(SummaryActivity.EXTRA_TOTAL, session.getTotalCount());
+        intent.putExtra(SummaryActivity.EXTRA_UNKNOWN, session.getUnknownCount());
+        intent.putExtra(SummaryActivity.EXTRA_UNCLEAR, session.getUnclearCount());
+        intent.putExtra(SummaryActivity.EXTRA_KNOWN, session.getKnownCount());
         startActivity(intent);
         finish();
     }
