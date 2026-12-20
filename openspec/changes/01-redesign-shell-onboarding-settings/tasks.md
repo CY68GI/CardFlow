@@ -11,7 +11,7 @@
 - [x] 2.2 实现首次引导：词库准备完成后若 `onboarding_completed=false` 则显示 CET4/CET6、固定每日数量列表（默认 CET4/10），点击确认保存并切到主界面；验证未确认退出重开仍引导、确认后重开不再引导
 - [x] 2.3 实现设置区域：允许更换 CET4/CET6 和每日数量，立即保存偏好，并异步显示当前词书现有进度；移除首页旧词书 `RadioGroup`，验证设置切换后首页/设置使用新选择且无旧结果覆盖
 - [x] 2.4 验证底栏“首页/设置”切换、设置页系统返回先回首页、重新启动跳过引导、旧过渡学习入口仍可用；运行 `gradlew.bat testDebugUnitTest` 与 `gradlew.bat assembleDebug`
-- [ ] 2.5 检查 `git diff --check`、`git status --short`，提交计划改动，推送 `origin main` 并运行 `python tools/sync_gitee.py`，核对 GitHub 64 位与 Gitee 40 位镜像哈希
+- [x] 2.5 检查 `git diff --check`、`git status --short`，提交计划改动，推送 `origin main` 并运行 `python tools/sync_gitee.py`，核对 GitHub 64 位与 Gitee 40 位镜像哈希
 
 ## Workflow follow-up
 
