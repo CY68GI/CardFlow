@@ -15,7 +15,7 @@
 
 - [x] 3.1 更新 `activity_main.xml` 和 `MainActivity.java`：使用 `RadioGroup` 显示 CET4、CET6 及各自实际数量，无保存选择时默认选中 CET4；在模拟器验证准备完成后两本词书和数量均可见且 CET4 被选中
 - [x] 3.2 将选择写入 `SharedPreferences` 的 `cardflow_prefs/selected_book_code`，读取无效值时回退 `cet4`；在模拟器切换 CET6 后强停并重开，确认仍选中 CET6 且数量对应 CET6，再清除应用数据确认恢复默认 CET4
-- [ ] 3.3 在 Pixel 8 / API 37 模拟器完成首次安装、失败状态检查、双词书切换与重启恢复走查，运行 `gradlew.bat assembleDebug`，提交本计划改动并推送到 GitHub `origin main`，再运行 `python tools/sync_gitee.py` 更新 Gitee 镜像；核对工作区干净、GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
+- [x] 3.3 在 Pixel 8 / API 37 模拟器完成首次安装、失败状态检查、双词书切换与重启恢复走查，运行 `gradlew.bat assembleDebug`，提交本计划改动并推送到 GitHub `origin main`，再运行 `python tools/sync_gitee.py` 更新 Gitee 镜像；核对工作区干净、GitHub HEAD 等于本地 SHA-256 且 Gitee 等于脚本输出的 SHA-1 镜像
 
 ## Workflow follow-up
 
