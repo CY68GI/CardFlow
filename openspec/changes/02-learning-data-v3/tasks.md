@@ -15,7 +15,7 @@
 
 ## 3. 收口验证
 
-- [ ] 3.1 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 并确认旧 Activity 在过渡期仍可编译运行；检查 `git diff --check`、`git status --short`，提交并推送 `origin main`、运行 `python tools/sync_gitee.py`，核对双远端哈希
+- [x] 3.1 运行 `gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug` 并确认旧 Activity 在过渡期仍可编译运行；检查 `git diff --check`、`git status --short`，提交并推送 `origin main`、运行 `python tools/sync_gitee.py`，核对双远端哈希
 
 ## Workflow follow-up
 
