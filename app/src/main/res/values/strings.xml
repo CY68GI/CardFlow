@@ -1,4 +1,11 @@
 <resources>
     <string name="app_name">CardFlow</string>
     <string name="home_brand_name">词川</string>
+    <string name="wordbook_preparing">正在准备词库…</string>
+    <string name="wordbook_prepare_failed">词库准备失败，请重新启动应用后重试。</string>
+    <string name="wordbook_select_title">选择词书</string>
+    <string name="wordbook_cet4">CET4</string>
+    <string name="wordbook_cet6">CET6</string>
+    <string name="wordbook_option_format">%1$s（%2$d 词）</string>
+    <string name="current_wordbook_format">当前词书：%1$s</string>
 </resources>
