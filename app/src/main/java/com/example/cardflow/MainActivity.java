@@ -67,6 +67,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView homeTodayStatusText;
     private TextView homeTodayCountText;
     private MaterialButton startStudyButton;
+    private MaterialButton reviewButton;
     private TextView homeStudyMessage;
 
     private RadioGroup settingsBookGroup;
@@ -165,6 +166,7 @@ public class MainActivity extends AppCompatActivity {
         homeTodayStatusText = findViewById(R.id.home_today_status_text);
         homeTodayCountText = findViewById(R.id.home_today_count_text);
         startStudyButton = findViewById(R.id.start_study_button);
+        reviewButton = findViewById(R.id.home_review_button);
         homeStudyMessage = findViewById(R.id.home_study_message);
 
         settingsBookGroup = findViewById(R.id.settings_book_group);
@@ -221,6 +223,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupHomeButtons() {
         startStudyButton.setOnClickListener(view -> startStudyRound());
+        reviewButton.setOnClickListener(view -> openReview());
     }
 
     private void setupSettingsListeners() {
@@ -464,6 +467,8 @@ public class MainActivity extends AppCompatActivity {
 
         currentWordbookText.setText(selected.getName());
         startStudyButton.setEnabled(false);
+        reviewButton.setVisibility(View.GONE);
+        reviewButton.setEnabled(false);
         homeStudyMessage.setVisibility(View.GONE);
         homeStreakText.setText(R.string.home_streak_loading);
         homeProgressText.setText(R.string.home_progress_loading);
@@ -539,12 +544,26 @@ public class MainActivity extends AppCompatActivity {
         startStudyButton.setText(R.string.start_study);
         boolean canStart = dashboard.getRemainingWords() > 0 || dashboard.hasActiveRound();
         startStudyButton.setEnabled(canStart && !studyLaunchInProgress);
+        boolean canReview = dashboard.isTodayCompleted();
+        reviewButton.setVisibility(canReview ? View.VISIBLE : View.GONE);
+        reviewButton.setEnabled(canReview);
         if (canStart) {
             homeStudyMessage.setVisibility(View.GONE);
         } else {
             homeStudyMessage.setText(R.string.home_no_more_words);
             homeStudyMessage.setVisibility(View.VISIBLE);
         }
+    }
+
+    private void openReview() {
+        WordBook selectedBook = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selectedBook == null) {
+            return;
+        }
+        Intent intent = new Intent(this, ReviewActivity.class);
+        intent.putExtra(ReviewActivity.EXTRA_BOOK_ID, selectedBook.getId());
+        intent.putExtra(ReviewActivity.EXTRA_BOOK_NAME, selectedBook.getName());
+        startActivity(intent);
     }
 
     private void showDashboardLoadFailed() {
@@ -555,6 +574,8 @@ public class MainActivity extends AppCompatActivity {
         homeTodayStatusText.setText("");
         homeTodayCountText.setText("");
         startStudyButton.setEnabled(false);
+        reviewButton.setVisibility(View.GONE);
+        reviewButton.setEnabled(false);
         homeStudyMessage.setVisibility(View.GONE);
     }
     private void startStudyRound() {

@@ -357,30 +357,58 @@ public class LearningRepositoryInstrumentedTest {
     @Test
     public void learnedReviewWordsSortByWrongCountRecencyAndSourceOrder() {
         long bookId = insertBook("test-review", "Review");
-        long r1 = insertWord(bookId, "r1", 30);
-        long r2 = insertWord(bookId, "r2", 40);
-        long r3 = insertWord(bookId, "r3", 10);
-        long r4 = insertWord(bookId, "r4", 5);
-        long r5 = insertWord(bookId, "r5", 20);
-        long r6 = insertWord(bookId, "r6", 15);
-        long r7 = insertWord(bookId, "r7", 1);
+        long zeroLateSource = insertWord(bookId, "zero-late", 70);
+        long zeroEarlySource = insertWord(bookId, "zero-early", 10);
+        long one = insertWord(bookId, "one", 30);
+        long twoOlder = insertWord(bookId, "two-older", 25);
+        long twoSameTimeLaterSource = insertWord(bookId, "two-same-later", 40);
+        long twoSameTimeEarlierSource = insertWord(bookId, "two-same-earlier", 15);
+        long twoNewer = insertWord(bookId, "two-newer", 35);
+        long twoNullLaterSource = insertWord(bookId, "two-null-later", 60);
+        long twoNullEarlierSource = insertWord(bookId, "two-null-earlier", 5);
+        long three = insertWord(bookId, "three", 50);
+        long unlearned = insertWord(bookId, "unlearned", 1);
 
-        insertLearningRow(r1, 1_000L, "2026-12-20", 2, 300L);
-        insertLearningRow(r2, 1_000L, "2026-12-20", 2, 500L);
-        insertLearningRow(r3, 1_000L, "2026-12-20", 2, null);
-        insertLearningRow(r4, 1_000L, "2026-12-20", 1, 900L);
-        insertLearningRow(r5, 1_000L, "2026-12-20", 2, null);
-        insertLearningRow(r6, 1_000L, "2026-12-20", 2, 500L);
-        insertLearningRow(r7, null, null, 5, 600L);
+        insertLearningRow(zeroLateSource, 1_000L, "2026-12-20", 0, null);
+        insertLearningRow(zeroEarlySource, 1_000L, "2026-12-20", 0, null);
+        insertLearningRow(one, 1_000L, "2026-12-20", 1, 300L);
+        insertLearningRow(twoOlder, 1_000L, "2026-12-20", 2, 100L);
+        insertLearningRow(twoSameTimeLaterSource, 1_000L, "2026-12-20", 2, 500L);
+        insertLearningRow(twoSameTimeEarlierSource, 1_000L, "2026-12-20", 2, 500L);
+        insertLearningRow(twoNewer, 1_000L, "2026-12-20", 2, 700L);
+        insertLearningRow(twoNullLaterSource, 1_000L, "2026-12-20", 2, null);
+        insertLearningRow(twoNullEarlierSource, 1_000L, "2026-12-20", 2, null);
+        insertLearningRow(three, 1_000L, "2026-12-20", 3, 50L);
+        insertLearningRow(unlearned, null, null, 9, 999L);
 
-        List<LearnedReviewWord> reviewWords = repository.getLearnedReviewWords(bookId);
-        assertEquals(Arrays.asList(r6, r2, r1, r3, r5, r4), reviewIds(reviewWords));
-        assertEquals(6, reviewWords.size());
-        assertEquals(2, reviewWords.get(0).getWrongCount());
-        assertEquals(Long.valueOf(500L), reviewWords.get(0).getLastWrongAt());
-        assertNull(reviewWords.get(3).getLastWrongAt());
-        assertEquals(1, reviewWords.get(5).getWrongCount());
-        assertEquals(Long.valueOf(900L), reviewWords.get(5).getLastWrongAt());
+        long otherBookId = insertBook("test-review-other", "Other Review");
+        long otherBookWord = insertWord(otherBookId, "other", 1);
+        insertLearningRow(otherBookWord, 1_000L, "2026-12-20", 7, 9999L);
+
+        List<LearnedWordItem> reviewWords = repository.getLearnedReviewWords(bookId);
+        assertEquals(Arrays.asList(
+                three,
+                twoNewer,
+                twoSameTimeEarlierSource,
+                twoSameTimeLaterSource,
+                twoOlder,
+                twoNullEarlierSource,
+                twoNullLaterSource,
+                one,
+                zeroEarlySource,
+                zeroLateSource), reviewIds(reviewWords));
+        assertEquals(10, reviewWords.size());
+        assertEquals(3, reviewWords.get(0).getWrongCount());
+        assertEquals(Long.valueOf(50L), reviewWords.get(0).getLastWrongAt());
+        assertEquals(Long.valueOf(700L), reviewWords.get(1).getLastWrongAt());
+        assertEquals(15, reviewWords.get(2).getWord().getSourceOrder());
+        assertEquals(40, reviewWords.get(3).getWord().getSourceOrder());
+        assertNull(reviewWords.get(5).getLastWrongAt());
+        assertNull(reviewWords.get(6).getLastWrongAt());
+        assertEquals(1, reviewWords.get(7).getWrongCount());
+        assertEquals(0, reviewWords.get(8).getWrongCount());
+        assertFalse(reviewIds(reviewWords).contains(unlearned));
+        assertFalse(reviewIds(reviewWords).contains(otherBookWord));
         assertTrue(repository.getLearnedReviewWords(insertBook("test-empty-review", "Empty Review"))
                 .isEmpty());
     }
@@ -461,6 +489,28 @@ public class LearningRepositoryInstrumentedTest {
         assertEquals(1, finished.getStreakDays());
         assertFalse(finished.hasActiveRound());
         assertEquals(0, finished.getActiveRemaining());
+    }
+    @Test
+    public void freshDatabaseUsesVersionFourSchemaWithoutLegacyTables() {
+        List<String> tables = new ArrayList<>();
+        SQLiteDatabase db = helper.getReadableDatabase();
+        try (Cursor cursor = db.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", null)) {
+            while (cursor.moveToNext()) {
+                tables.add(cursor.getString(0));
+            }
+        }
+
+        assertEquals(4, db.getVersion());
+        assertTrue(tables.contains("word_books"));
+        assertTrue(tables.contains("words"));
+        assertTrue(tables.contains("word_learning"));
+        assertTrue(tables.contains("learning_rounds"));
+        assertTrue(tables.contains("learning_round_items"));
+        assertTrue(tables.contains("daily_book_stats"));
+        assertFalse(tables.contains("word_progress"));
+        assertFalse(tables.contains("study_sessions"));
+        assertFalse(tables.contains("study_session_words"));
     }
     private long insertBook(String code, String name) {
         bookSortOrder++;
@@ -582,9 +632,9 @@ public class LearningRepositoryInstrumentedTest {
         throw new AssertionError("Missing round item: " + wordId);
     }
 
-    private static List<Long> reviewIds(List<LearnedReviewWord> words) {
+    private static List<Long> reviewIds(List<LearnedWordItem> words) {
         List<Long> ids = new ArrayList<>();
-        for (LearnedReviewWord word : words) {
+        for (LearnedWordItem word : words) {
             ids.add(word.getWord().getId());
         }
         return ids;

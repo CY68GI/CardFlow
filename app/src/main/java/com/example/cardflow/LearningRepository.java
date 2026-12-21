@@ -346,7 +346,7 @@ public final class LearningRepository implements AutoCloseable {
                 hasActiveRound, activeRemaining);
     }
 
-    public List<LearnedReviewWord> getLearnedReviewWords(long bookId) {
+    public List<LearnedWordItem> getLearnedReviewWords(long bookId) {
         requirePositive(bookId, "bookId");
         String sql = "SELECT w." + CardFlowDatabaseHelper.COLUMN_ID + ", w."
                 + CardFlowDatabaseHelper.COLUMN_WORD + ", w."
@@ -368,14 +368,14 @@ public final class LearningRepository implements AutoCloseable {
                 + " wl." + CardFlowDatabaseHelper.COLUMN_LAST_WRONG_AT + " DESC,"
                 + " w." + CardFlowDatabaseHelper.COLUMN_SOURCE_ORDER + " ASC,"
                 + " w." + CardFlowDatabaseHelper.COLUMN_ID + " ASC";
-        List<LearnedReviewWord> words = new ArrayList<>();
+        List<LearnedWordItem> words = new ArrayList<>();
         try (Cursor cursor = helper.getReadableDatabase().rawQuery(
                 sql, new String[]{String.valueOf(bookId)})) {
             while (cursor.moveToNext()) {
                 Word word = readWord(cursor, 0);
                 int wrongCount = cursor.getInt(6);
                 Long lastWrongAt = cursor.isNull(7) ? null : cursor.getLong(7);
-                words.add(new LearnedReviewWord(word, wrongCount, lastWrongAt));
+                words.add(new LearnedWordItem(word, wrongCount, lastWrongAt));
             }
         }
         return Collections.unmodifiableList(words);
