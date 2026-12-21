@@ -25,6 +25,7 @@ import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -59,10 +60,13 @@ public class MainActivity extends AppCompatActivity {
     private Spinner onboardingDailyGoalSpinner;
     private MaterialButton onboardingConfirmButton;
 
+    private TextView homeStreakText;
     private TextView currentWordbookText;
     private TextView homeProgressText;
+    private TextView homeEstimatedDaysText;
+    private TextView homeTodayStatusText;
+    private TextView homeTodayCountText;
     private MaterialButton startStudyButton;
-    private MaterialButton weakWordsButton;
     private TextView homeStudyMessage;
 
     private RadioGroup settingsBookGroup;
@@ -79,6 +83,7 @@ public class MainActivity extends AppCompatActivity {
     private int loadRequestId;
     private int studyRequestId;
     private int progressRequestId;
+    private int goalChangeRequestId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -130,6 +135,7 @@ public class MainActivity extends AppCompatActivity {
         loadRequestId++;
         studyRequestId++;
         progressRequestId++;
+        goalChangeRequestId++;
         databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -152,10 +158,13 @@ public class MainActivity extends AppCompatActivity {
         onboardingDailyGoalSpinner = findViewById(R.id.onboarding_daily_goal_spinner);
         onboardingConfirmButton = findViewById(R.id.onboarding_confirm_button);
 
+        homeStreakText = findViewById(R.id.home_streak_text);
         currentWordbookText = findViewById(R.id.current_wordbook_text);
         homeProgressText = findViewById(R.id.home_progress_text);
+        homeEstimatedDaysText = findViewById(R.id.home_estimated_days_text);
+        homeTodayStatusText = findViewById(R.id.home_today_status_text);
+        homeTodayCountText = findViewById(R.id.home_today_count_text);
         startStudyButton = findViewById(R.id.start_study_button);
-        weakWordsButton = findViewById(R.id.weak_words_button);
         homeStudyMessage = findViewById(R.id.home_study_message);
 
         settingsBookGroup = findViewById(R.id.settings_book_group);
@@ -212,8 +221,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupHomeButtons() {
         startStudyButton.setOnClickListener(view -> startStudyRound());
-        weakWordsButton.setVisibility(View.GONE);
-        weakWordsButton.setEnabled(false);
     }
 
     private void setupSettingsListeners() {
@@ -239,6 +246,7 @@ public class MainActivity extends AppCompatActivity {
                 int selectedGoal = DailyGoalOptions.values().get(position);
                 if (selectedGoal != appPreferences.getDailyGoal()) {
                     appPreferences.setDailyGoal(selectedGoal);
+                    reconcileDailyGoal(selectedGoal);
                 }
             }
 
@@ -396,6 +404,52 @@ public class MainActivity extends AppCompatActivity {
         selectDailyGoal(settingsDailyGoalSpinner, appPreferences.getDailyGoal());
     }
 
+    private void reconcileDailyGoal(int newGoal) {
+        WordBook selectedBook = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selectedBook == null) {
+            return;
+        }
+
+        final int requestId = ++goalChangeRequestId;
+        progressRequestId++;
+        startStudyButton.setEnabled(false);
+        final long bookId = selectedBook.getId();
+        final String finishedBookCode = selectedBook.getCode();
+        final String today = LocalDate.now().toString();
+        databaseExecutor.execute(() -> {
+            try {
+                LearningRepository repository = new LearningRepository(getApplicationContext());
+                try {
+                    repository.reconcileDailyCompletion(bookId, today, newGoal);
+                } finally {
+                    repository.close();
+                }
+                mainHandler.post(() -> {
+                    if (!isCurrentGoalChange(requestId, finishedBookCode, newGoal)) {
+                        return;
+                    }
+                    refreshCurrentBookState();
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to reconcile daily completion", error);
+                mainHandler.post(() -> {
+                    if (!isCurrentGoalChange(requestId, finishedBookCode, newGoal)) {
+                        return;
+                    }
+                    refreshCurrentBookState();
+                });
+            }
+        });
+    }
+
+    private boolean isCurrentGoalChange(int requestId, String bookCode, int dailyGoal) {
+        return requestId == goalChangeRequestId
+                && bookCode.equals(appPreferences.getSelectedBookCode())
+                && dailyGoal == appPreferences.getDailyGoal()
+                && !isFinishing()
+                && !isDestroyed();
+    }
+
     private void refreshCurrentBookState() {
         WordBook selected = findBookByCode(appPreferences.getSelectedBookCode());
         if (selected == null) {
@@ -405,81 +459,104 @@ public class MainActivity extends AppCompatActivity {
         final int requestId = ++progressRequestId;
         final String bookCode = selected.getCode();
         final long bookId = selected.getId();
+        final int dailyGoal = appPreferences.getDailyGoal();
+        final String today = LocalDate.now().toString();
+
+        currentWordbookText.setText(selected.getName());
         startStudyButton.setEnabled(false);
         homeStudyMessage.setVisibility(View.GONE);
+        homeStreakText.setText(R.string.home_streak_loading);
         homeProgressText.setText(R.string.home_progress_loading);
+        homeEstimatedDaysText.setText(R.string.home_estimated_days_loading);
+        homeTodayStatusText.setText(R.string.home_today_status_loading);
+        homeTodayCountText.setText(R.string.home_today_count_loading);
         settingsProgressText.setText(R.string.home_progress_loading);
-        weakWordsButton.setVisibility(View.GONE);
-        weakWordsButton.setEnabled(false);
 
         databaseExecutor.execute(() -> {
             try {
-                BookLearningSummary summary;
+                HomeDashboardState dashboard;
                 LearningRepository repository = new LearningRepository(getApplicationContext());
                 try {
-                    summary = repository.getBookLearningSummary(bookId);
+                    dashboard = repository.getHomeDashboardState(bookId, today, dailyGoal);
                 } finally {
                     repository.close();
                 }
                 mainHandler.post(() -> {
-                    if (!isCurrentProgressRequest(requestId, bookCode)) {
+                    if (!isCurrentDashboardRequest(requestId, bookCode, dailyGoal)) {
                         return;
                     }
-                    applyBookSummary(summary);
+                    if (!today.equals(LocalDate.now().toString())) {
+                        refreshCurrentBookState();
+                        return;
+                    }
+                    applyDashboard(selected, dashboard);
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to read book progress", error);
+                Log.e(TAG, "Unable to read home dashboard", error);
                 mainHandler.post(() -> {
-                    if (!isCurrentProgressRequest(requestId, bookCode)) {
+                    if (!isCurrentDashboardRequest(requestId, bookCode, dailyGoal)) {
                         return;
                     }
-                    homeProgressText.setText(R.string.progress_load_failed);
-                    settingsProgressText.setText(R.string.progress_load_failed);
-                    startStudyButton.setEnabled(false);
-                    homeStudyMessage.setVisibility(View.GONE);
+                    if (!today.equals(LocalDate.now().toString())) {
+                        refreshCurrentBookState();
+                        return;
+                    }
+                    showDashboardLoadFailed();
                 });
             }
         });
     }
 
-    private boolean isCurrentProgressRequest(int requestId, String bookCode) {
+    private boolean isCurrentDashboardRequest(int requestId, String bookCode, int dailyGoal) {
         return requestId == progressRequestId
                 && bookCode.equals(appPreferences.getSelectedBookCode())
+                && dailyGoal == appPreferences.getDailyGoal()
                 && !isFinishing()
                 && !isDestroyed();
     }
 
-    private void applyBookSummary(BookLearningSummary summary) {
+    private void applyDashboard(WordBook book, HomeDashboardState dashboard) {
+        currentWordbookText.setText(book.getName());
+        homeStreakText.setText(getString(R.string.home_streak_format, dashboard.getStreakDays()));
         String progressText = getString(
                 R.string.book_mastery_progress_format,
-                summary.getMasteredCount(),
-                summary.getTotalCount());
+                dashboard.getMasteredWords(),
+                dashboard.getTotalWords());
         homeProgressText.setText(progressText);
         settingsProgressText.setText(progressText);
-        weakWordsButton.setVisibility(View.GONE);
-        weakWordsButton.setEnabled(false);
+
+        if (dashboard.isBookFinished()) {
+            homeEstimatedDaysText.setText(R.string.home_book_completed);
+        } else {
+            homeEstimatedDaysText.setText(getString(
+                    R.string.home_estimated_days_format, dashboard.getRemainingDays()));
+        }
+        homeTodayStatusText.setText(dashboard.isTodayCompleted()
+                ? R.string.home_today_done : R.string.home_today_not_done);
+        homeTodayCountText.setText(getString(
+                R.string.home_today_learned_format, dashboard.getTodayLearned()));
 
         startStudyButton.setText(R.string.start_study);
-        if (summary.getRemainingCount() > 0) {
-            startStudyButton.setEnabled(true);
+        boolean canStart = dashboard.getRemainingWords() > 0 || dashboard.hasActiveRound();
+        startStudyButton.setEnabled(canStart && !studyLaunchInProgress);
+        if (canStart) {
             homeStudyMessage.setVisibility(View.GONE);
         } else {
-            startStudyButton.setEnabled(false);
-            homeStudyMessage.setText(R.string.study_no_words);
+            homeStudyMessage.setText(R.string.home_no_more_words);
             homeStudyMessage.setVisibility(View.VISIBLE);
         }
     }
-    private void openWeakWords() {
-        WordBook selectedBook = findBookByCode(appPreferences.getSelectedBookCode());
-        if (selectedBook == null) {
-            return;
-        }
-        Intent intent = new Intent(this, WeakWordsActivity.class);
-        intent.putExtra(WeakWordsActivity.EXTRA_BOOK_ID, selectedBook.getId());
-        intent.putExtra(WeakWordsActivity.EXTRA_BOOK_NAME, selectedBook.getName());
-        startActivity(intent);
-    }
 
+    private void showDashboardLoadFailed() {
+        homeStreakText.setText(R.string.home_streak_loading);
+        homeProgressText.setText(R.string.progress_load_failed);
+        settingsProgressText.setText(R.string.progress_load_failed);
+        homeEstimatedDaysText.setText("");
+        homeTodayStatusText.setText("");
+        homeTodayCountText.setText("");
+        startStudyButton.setEnabled(false);
+        homeStudyMessage.setVisibility(View.GONE);
+    }
     private void startStudyRound() {
         if (studyLaunchInProgress) {
             return;
@@ -588,7 +665,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showSelectedBook(WordBook book) {
-        currentWordbookText.setText(getString(R.string.current_wordbook_format, book.getName()));
+        currentWordbookText.setText(book.getName());
     }
 
     private void showPreparing() {
@@ -600,7 +677,6 @@ public class MainActivity extends AppCompatActivity {
         mainContainer.setVisibility(View.GONE);
         currentPage = PAGE_NONE;
         startStudyButton.setEnabled(false);
-        weakWordsButton.setEnabled(false);
     }
 
     private void showError() {
@@ -610,6 +686,5 @@ public class MainActivity extends AppCompatActivity {
         mainContainer.setVisibility(View.GONE);
         currentPage = PAGE_NONE;
         startStudyButton.setEnabled(false);
-        weakWordsButton.setEnabled(false);
     }
 }

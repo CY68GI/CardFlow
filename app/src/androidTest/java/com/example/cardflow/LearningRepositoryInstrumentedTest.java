@@ -211,25 +211,46 @@ public class LearningRepositoryInstrumentedTest {
         DailyBookStats incomplete = repository.getDailyBookStats(bookId, today);
         assertEquals(1, incomplete.getLearnedCount());
         assertFalse(incomplete.isCompleted());
+        HomeDashboardState initialDashboard = repository.getHomeDashboardState(bookId, today, 3);
+        assertEquals(1, initialDashboard.getTodayLearned());
+        assertFalse(initialDashboard.isTodayCompleted());
+        assertEquals(0, initialDashboard.getStreakDays());
+        assertEquals(2, initialDashboard.getRemainingWords());
+        assertEquals(1, initialDashboard.getRemainingDays());
+        assertTrue(initialDashboard.hasActiveRound());
+        assertEquals(2, initialDashboard.getActiveRemaining());
 
         now = 2_000L;
         DailyBookStats raisedBeforeComplete = repository.reconcileDailyCompletion(bookId, today, 2);
         assertFalse(raisedBeforeComplete.isCompleted());
         assertNull(raisedBeforeComplete.getGoalAtCompletion());
+        HomeDashboardState raisedDashboard = repository.getHomeDashboardState(bookId, today, 2);
+        assertFalse(raisedDashboard.isTodayCompleted());
+        assertEquals(1, raisedDashboard.getTodayLearned());
+        assertEquals(0, raisedDashboard.getStreakDays());
 
         now = 3_000L;
         DailyBookStats loweredToReach = repository.reconcileDailyCompletion(bookId, today, 1);
         assertTrue(loweredToReach.isCompleted());
         assertEquals(Integer.valueOf(1), loweredToReach.getGoalAtCompletion());
         assertEquals(Long.valueOf(3000L), loweredToReach.getCompletedAt());
+        HomeDashboardState loweredDashboard = repository.getHomeDashboardState(bookId, today, 1);
+        assertTrue(loweredDashboard.isTodayCompleted());
+        assertEquals(1, loweredDashboard.getStreakDays());
+        assertEquals(2, loweredDashboard.getRemainingWords());
+        assertEquals(2, loweredDashboard.getRemainingDays());
+        assertEquals(1, loweredDashboard.getTodayLearned());
 
         now = 4_000L;
         DailyBookStats raisedAfterComplete = repository.reconcileDailyCompletion(bookId, today, 3);
         assertTrue(raisedAfterComplete.isCompleted());
         assertEquals(Integer.valueOf(1), raisedAfterComplete.getGoalAtCompletion());
         assertEquals(Long.valueOf(3000L), raisedAfterComplete.getCompletedAt());
+        HomeDashboardState raisedAfterDashboard = repository.getHomeDashboardState(bookId, today, 3);
+        assertTrue(raisedAfterDashboard.isTodayCompleted());
+        assertEquals(1, raisedAfterDashboard.getStreakDays());
+        assertEquals(1, raisedAfterDashboard.getRemainingDays());
     }
-
     @Test
     public void finishingWholeBookCompletesDayBelowGoal() {
         long bookId = insertBook("test-finished-book", "Finished Book");
@@ -249,6 +270,15 @@ public class LearningRepositoryInstrumentedTest {
         assertTrue(stats.isCompleted());
         assertEquals(2, stats.getLearnedCount());
         assertEquals(Integer.valueOf(10), stats.getGoalAtCompletion());
+
+        HomeDashboardState finishedDashboard = repository.getHomeDashboardState(bookId, today, 10);
+        assertTrue(finishedDashboard.isBookFinished());
+        assertTrue(finishedDashboard.isTodayCompleted());
+        assertEquals(2, finishedDashboard.getTodayLearned());
+        assertEquals(0, finishedDashboard.getRemainingDays());
+        assertEquals(1, finishedDashboard.getStreakDays());
+        assertFalse(finishedDashboard.hasActiveRound());
+        assertEquals(0, finishedDashboard.getActiveRemaining());
     }
 
     @Test
@@ -287,6 +317,20 @@ public class LearningRepositoryInstrumentedTest {
         assertFalse(todayB.isCompleted());
         assertEquals(1, todayB.getLearnedCount());
         assertFalse(todayA.isBookFinished());
+
+        HomeDashboardState dashboardA = repository.getHomeDashboardState(bookA, dayOne, 2);
+        HomeDashboardState dashboardB = repository.getHomeDashboardState(bookB, dayOne, 2);
+        assertTrue(dashboardA.isTodayCompleted());
+        assertEquals(1, dashboardA.getStreakDays());
+        assertFalse(dashboardA.hasActiveRound());
+        assertEquals(0, dashboardA.getActiveRemaining());
+        assertFalse(dashboardB.isTodayCompleted());
+        assertEquals(1, dashboardB.getTodayLearned());
+        assertTrue(dashboardB.hasActiveRound());
+        assertEquals(1, dashboardB.getActiveRemaining());
+        assertEquals(1, dashboardB.getRemainingWords());
+        assertEquals(1, dashboardB.getRemainingDays());
+        assertEquals(1, dashboardB.getStreakDays());
 
         repository.confirmKnown(roundB.getId(), b2, dayOne, 2);
         assertTrue(repository.getTodayBookState(bookB, dayOne, 2).isCompleted());
@@ -339,6 +383,84 @@ public class LearningRepositoryInstrumentedTest {
         assertEquals(Long.valueOf(900L), reviewWords.get(5).getLastWrongAt());
         assertTrue(repository.getLearnedReviewWords(insertBook("test-empty-review", "Empty Review"))
                 .isEmpty());
+    }
+    @Test
+    public void homeDashboardTracksMasteryTodayStatusAndActiveRound() {
+        long bookId = insertBook("test-dashboard", "Dashboard");
+        for (int i = 1; i <= 23; i++) {
+            insertWord(bookId, "dashboard" + i, i * 10);
+        }
+        String today = "2026-12-21";
+
+        HomeDashboardState initial = repository.getHomeDashboardState(bookId, today, 20);
+        assertEquals(23, initial.getTotalWords());
+        assertEquals(0, initial.getMasteredWords());
+        assertEquals(23, initial.getRemainingWords());
+        assertEquals(0, initial.getTodayLearned());
+        assertFalse(initial.isTodayCompleted());
+        assertFalse(initial.isBookFinished());
+        assertEquals(2, initial.getRemainingDays());
+        assertEquals(0, initial.getStreakDays());
+        assertFalse(initial.hasActiveRound());
+        assertEquals(0, initial.getActiveRemaining());
+
+        LearningRound firstRound = repository.getOrCreateActiveRound(bookId, 20);
+        assertEquals(20, firstRound.getInitialCount());
+        HomeDashboardState active = repository.getHomeDashboardState(bookId, today, 20);
+        assertTrue(active.hasActiveRound());
+        assertEquals(20, active.getActiveRemaining());
+        assertEquals(20, active.getActivePendingCount());
+        assertFalse(active.isTodayCompleted());
+
+        long firstWordId = repository.getRoundSnapshot(firstRound.getId())
+                .getCurrentItem().getWordId();
+        repository.confirmKnown(firstRound.getId(), firstWordId, today, 20);
+        HomeDashboardState oneLearned = repository.getHomeDashboardState(bookId, today, 20);
+        assertEquals(1, oneLearned.getMasteredWords());
+        assertEquals(22, oneLearned.getRemainingWords());
+        assertEquals(1, oneLearned.getTodayLearned());
+        assertFalse(oneLearned.isTodayCompleted());
+        assertEquals(2, oneLearned.getRemainingDays());
+        assertTrue(oneLearned.hasActiveRound());
+        assertEquals(19, oneLearned.getActiveRemaining());
+        assertEquals(0, oneLearned.getStreakDays());
+
+        while (true) {
+            LearningRoundItem current = repository.getRoundSnapshot(firstRound.getId()).getCurrentItem();
+            if (current == null) {
+                break;
+            }
+            repository.confirmKnown(firstRound.getId(), current.getWordId(), today, 20);
+        }
+        HomeDashboardState roundDone = repository.getHomeDashboardState(bookId, today, 20);
+        assertEquals(20, roundDone.getMasteredWords());
+        assertEquals(3, roundDone.getRemainingWords());
+        assertEquals(20, roundDone.getTodayLearned());
+        assertTrue(roundDone.isTodayCompleted());
+        assertEquals(1, roundDone.getRemainingDays());
+        assertEquals(1, roundDone.getStreakDays());
+        assertFalse(roundDone.hasActiveRound());
+        assertEquals(0, roundDone.getActiveRemaining());
+        assertFalse(roundDone.isBookFinished());
+
+        LearningRound finalRound = repository.getOrCreateActiveRound(bookId, 20);
+        assertEquals(3, finalRound.getInitialCount());
+        while (true) {
+            LearningRoundItem current = repository.getRoundSnapshot(finalRound.getId()).getCurrentItem();
+            if (current == null) {
+                break;
+            }
+            repository.confirmKnown(finalRound.getId(), current.getWordId(), today, 20);
+        }
+        HomeDashboardState finished = repository.getHomeDashboardState(bookId, today, 20);
+        assertTrue(finished.isBookFinished());
+        assertTrue(finished.isTodayCompleted());
+        assertEquals(23, finished.getMasteredWords());
+        assertEquals(23, finished.getTodayLearned());
+        assertEquals(0, finished.getRemainingDays());
+        assertEquals(1, finished.getStreakDays());
+        assertFalse(finished.hasActiveRound());
+        assertEquals(0, finished.getActiveRemaining());
     }
     private long insertBook(String code, String name) {
         bookSortOrder++;

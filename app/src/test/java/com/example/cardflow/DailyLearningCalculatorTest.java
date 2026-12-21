@@ -40,6 +40,13 @@ public class DailyLearningCalculatorTest {
     }
 
     @Test
+    public void streakRestartsAtOneWhenTodayCompletesAfterAMissedDay() {
+        Set<LocalDate> dates = dates(TODAY, TODAY.minusDays(2), TODAY.minusDays(3));
+
+        assertEquals(1, DailyLearningCalculator.computeStreak(dates, TODAY));
+    }
+
+    @Test
     public void sameDateFromMultipleBooksCountsAsOneDay() {
         Set<LocalDate> dates = new HashSet<>();
         dates.add(TODAY);

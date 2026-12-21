@@ -121,6 +121,11 @@ public final class LearningRepository implements AutoCloseable {
         requirePositive(roundId, "roundId");
         return loadRoundSnapshot(helper.getReadableDatabase(), roundId);
     }
+
+    public LearningRound getActiveRound(long bookId) {
+        requirePositive(bookId, "bookId");
+        return findActiveRound(helper.getReadableDatabase(), bookId);
+    }
     public RoundSnapshot recordMistake(long roundId, long wordId) {
         requirePositive(roundId, "roundId");
         requirePositive(wordId, "wordId");
@@ -334,7 +339,11 @@ public final class LearningRepository implements AutoCloseable {
         int streak = DailyLearningCalculator.computeStreak(getCompletedDates(), studyDate);
         int estimatedDays = DailyLearningCalculator.estimatedDays(
                 summary.getRemainingCount(), dailyGoal);
-        return new HomeDashboardState(summary, todayState, streak, estimatedDays);
+        LearningRound activeRound = getActiveRound(bookId);
+        boolean hasActiveRound = activeRound != null;
+        int activeRemaining = hasActiveRound ? activeRound.getPendingCount() : 0;
+        return new HomeDashboardState(summary, todayState, streak, estimatedDays,
+                hasActiveRound, activeRemaining);
     }
 
     public List<LearnedReviewWord> getLearnedReviewWords(long bookId) {

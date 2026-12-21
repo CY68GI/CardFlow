@@ -60,4 +60,16 @@
     <string name="round_complete_loading">正在加载本轮单词…</string>
     <string name="round_complete_load_failed">加载本轮完成清单失败。</string>
     <string name="book_mastery_progress_format">已掌握 %1$d / %2$d</string>
+    <string name="home_streak_format">连续学习 %1$d 天</string>
+    <string name="home_streak_loading">连续学习 -- 天</string>
+    <string name="home_current_book_label">当前词书</string>
+    <string name="home_estimated_days_format">预计还需 %1$d 天</string>
+    <string name="home_book_completed">词书已完成</string>
+    <string name="home_estimated_days_loading">正在计算预计天数…</string>
+    <string name="home_today_done">今日已背</string>
+    <string name="home_today_not_done">今日未背</string>
+    <string name="home_today_status_loading">今日状态读取中…</string>
+    <string name="home_today_learned_format">今日已学 %1$d 词</string>
+    <string name="home_today_count_loading">今日已学 -- 词</string>
+    <string name="home_no_more_words">当前词书已全部掌握，没有更多可学习的单词。</string>
 </resources>
