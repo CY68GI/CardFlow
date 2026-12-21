@@ -16,7 +16,7 @@
 
 - [x] 3.1 对 2.1–2.4 中发现的既有规格偏差逐项修复；每项修复后重跑受影响 JUnit、`gradlew.bat assembleDebug` 和对应模拟器路径，记录回归结果
 - [x] 3.2 更新 `README.md` 与三分钟演示脚本，写明新首页/设置/引导、每日 5–100、掌握式循环、答错规则、每日/连续天数、已背复习、v3/v4 数据重置与 GitHub/Gitee 流程；核对无密钥和文档命令实际可执行
-- [ ] 3.3 执行最终检查：`git status --short` 无意外文件、`git diff --check`、`gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug`、Pixel 8 演示脚本通过；提交改动，推送 `origin main` 并运行 `python tools/sync_gitee.py`，确认 GitHub 64 位本地哈希与 Gitee 40 位镜像哈希
+- [x] 3.3 执行最终检查：`git status --short` 无意外文件、`git diff --check`、`gradlew.bat testDebugUnitTest`、`gradlew.bat assembleDebug`、Pixel 8 演示脚本通过；提交改动，推送 `origin main` 并运行 `python tools/sync_gitee.py`，确认 GitHub 64 位本地哈希与 Gitee 40 位镜像哈希
 
 ## Workflow follow-up
 
