@@ -1,6 +1,6 @@
 # CardFlow / 词川
 
-CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，应用内展示中文名“词川”。项目用于期末小组作业，当前版本已经形成可完整演示的背词闭环：
+CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，应用内展示中文名“词川”。项目用于期末小组作业，当前版本为 **`1.0.1`（versionCode `2`）**，支持 Android 11（API 30）及以上设备，已经形成可完整演示的背词闭环：
 
 **选择词书和每日数量 → 掌握式学习 → 答错重排直到确认知道 → 完成清单 → 每日看板与连续天数 → 已背单词复习。**
 
@@ -59,9 +59,11 @@ CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，�
 - 语言：Java（源码/目标兼容级别 11）+ XML
 - 应用名称：`CardFlow`，应用内中文名：`词川`
 - 包名：`com.example.cardflow`
+- 应用版本：`1.0.1`（`versionCode 2`）
 - 构建：Gradle Wrapper 9.6.0，Android Gradle Plugin 9.4.1
 - Gradle Daemon JVM：25（见 `gradle/gradle-daemon-jvm.properties`）
-- Android SDK：compileSdk / targetSdk 37，minSdk 34
+- Android SDK：compileSdk / targetSdk 37，minSdk 30
+- 支持系统：Android 11（API 30）及以上标准 Android 设备；应用不含原生库，同一 APK 可用于 ARM 与 x86_64 设备
 - 目标模拟器：Pixel 8 / Android API 37.0（extension level 22），x86_64 Google Play 镜像
 - 数据库：原生 `SQLiteOpenHelper`，数据库名 `cardflow.db`，当前版本 **4**
 - 偏好设置：`SharedPreferences`（`cardflow_prefs`），保存 `onboarding_completed`、`selected_book_code`、`daily_goal`
@@ -122,6 +124,18 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 ```powershell
 & $adb shell am force-stop com.example.cardflow
 ```
+
+### 发布 APK（Android 11 真机）
+
+面向真机演示的签名 Release APK 通过 [GitHub Releases](https://github.com/CY68GI/CardFlow/releases) 与 [Gitee Releases](https://gitee.com/CY68EWZRY/CardFlow/releases) 发布，文件名为 `CardFlow-v1.0.1.apk`。本项目为课程演示使用调试证书签名，可直接安装但不适合上架应用商店；手机需为 Android 11（API 30）及以上。
+
+下载到电脑后可通过 ADB 安装到已连接的 ARM 真机：
+
+```powershell
+$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+& $adb install -r .\CardFlow-v1.0.1.apk
+```
+
 ## 数据库 v4 与迁移
 
 当前数据库版本为 **4**，只保留新学习模型需要的表：
