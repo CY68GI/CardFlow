@@ -14,7 +14,7 @@
 ## 3. 验收与提交
 
 - [x] 3.1 在 Pixel 8 模拟器完成首页看板走查：达到/未达到目标、额外学习、目标修改、切换词书、连续天数显示、预计完成天数与词书完成状态；运行 `gradlew.bat testDebugUnitTest` 与 `gradlew.bat assembleDebug`
-- [ ] 3.2 检查 `git diff --check`、`git status --short`，提交并推送 `origin main`、运行 `python tools/sync_gitee.py`，核对 GitHub/Gitee 哈希
+- [x] 3.2 检查 `git diff --check`、`git status --short`，提交并推送 `origin main`、运行 `python tools/sync_gitee.py`，核对 GitHub/Gitee 哈希
 
 ## Workflow follow-up
 
