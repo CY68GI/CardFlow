@@ -113,7 +113,7 @@ public final class MasteryQueue {
                 current.getInitialPosition(),
                 current.getPendingOrder(),
                 true,
-                current.getRoundWrongCount());
+                WrongCountRules.afterConfirmedKnown(current.getRoundWrongCount()));
         entriesById.put(wordId, confirmed);
         return true;
     }
@@ -128,7 +128,7 @@ public final class MasteryQueue {
                 current.getInitialPosition(),
                 nextPendingOrder,
                 false,
-                current.getRoundWrongCount() + 1);
+                WrongCountRules.afterMistake(current.getRoundWrongCount()));
         nextPendingOrder++;
         entriesById.put(wordId, requeued);
         pending.add(requeued);

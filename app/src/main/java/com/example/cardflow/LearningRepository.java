@@ -262,14 +262,15 @@ public final class LearningRepository implements AutoCloseable {
         db.beginTransaction();
         try {
             DailyBookStats existing = loadDailyStats(db, bookId, studyDate);
-            if (existing == null || !existing.isCompleted()) {
-                int learnedCount = existing == null ? 0 : existing.getLearnedCount();
-                if (learnedCount > 0) {
-                    boolean bookFinished = countUnmasteredWords(db, bookId) == 0;
-                    applyDailyCompletionIfEligible(
-                            db, bookId, studyDate, dailyGoal, learnedCount,
-                            bookFinished, clock.getAsLong());
-                }
+            boolean alreadyCompleted = existing != null && existing.isCompleted();
+            int learnedCount = existing == null ? 0 : existing.getLearnedCount();
+            boolean bookFinished = !alreadyCompleted && learnedCount > 0
+                    && countUnmasteredWords(db, bookId) == 0;
+            if (DailyLearningCalculator.shouldReconcileDailyCompletion(
+                    alreadyCompleted, learnedCount, dailyGoal, bookFinished)) {
+                applyDailyCompletionIfEligible(
+                        db, bookId, studyDate, dailyGoal, learnedCount,
+                        bookFinished, clock.getAsLong());
             }
             db.setTransactionSuccessful();
         } finally {
@@ -378,6 +379,7 @@ public final class LearningRepository implements AutoCloseable {
                 words.add(new LearnedWordItem(word, wrongCount, lastWrongAt));
             }
         }
+        Collections.sort(words, ReviewSort.INSTANCE);
         return Collections.unmodifiableList(words);
     }
     private LearningRound findActiveRound(SQLiteDatabase db, long bookId) {

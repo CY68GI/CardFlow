@@ -1,58 +1,100 @@
 # CardFlow / 词川
 
-CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，应用内展示中文名“词川”。项目用于期末小组作业，目标是完成一个稳定、可演示、可解释的背词闭环：选择词书、翻看卡片答案、提交三档评价、保存与继续学习、查看待加强词并优先复习。
+CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，应用内展示中文名“词川”。项目用于期末小组作业，当前版本已经形成可完整演示的背词闭环：
+
+**选择词书和每日数量 → 掌握式学习 → 答错重排直到确认知道 → 完成清单 → 每日看板与连续天数 → 已背单词复习。**
 
 ## 当前功能
 
 - 内置两本离线词书：
   - CET4：4540 个有效词条
   - CET6：2271 个有效词条
-- 首次启动自动准备词库并显示数量；首次选择默认为 CET4，切换选择会被保存。
-- 每轮最多 10 个不重复单词；先显示英文正面，点击“显示答案”后显示释义及非空音标、词性。
-- 三档评价：“不认识”“模糊”“认识”；评价立即写入本地 SQLite。
-- 自动记录本轮队列、当前位置和已提交评价；返回首页、关闭应用或强制停止后可以继续同一轮。
-- 首页显示当前词书的已认识、待加强、未学习数量。
-- 待加强页汇总“模糊”和“不认识”单词，按“不认识优先、同状态保持词书原始顺序”展示。
-- 新学习轮优先安排待加强词，不足 10 个时按原始顺序用未学习词补足；“认识”单词不进入自动队列。
-- 全部功能离线运行，不需要登录或网络。
+- 首次启动自动准备离线词库，先显示“正在准备词库…”，完成后进入首次引导。
+- 首次引导选择 CET4/CET6 和每日学习数量；每日数量是固定列表：5、10、20、30、40、50、60、70、80、90、100，默认 CET4 / 10。
+- 完成引导后进入“首页 / 设置”两个入口的底栏主界面；未点击确认退出应用，再次打开仍进入首次引导。
+- 首页看板：
+  - 左上显示全局连续学习天数。
+  - 中部显示当前词书、已掌握词数/总词数、预计完成天数或“词书已完成”。
+  - 显示当前词书今天“今日已背 / 今日未背”和今日已学词数。
+  - 下方提供“开始学习”；当天已背后在右侧显示“复习”。
+  - 词书全部掌握且没有活动轮时禁用“开始学习”，并提示没有更多可学习的单词。
+- 掌握式学习页：
+  - 正面显示英文单词、存在时的音标，以及“认识 / 不认识”两个按钮；此时不显示中文释义。
+  - 点击“认识”后显示释义，并提供“确认知道 / 记错了”。
+  - “确认知道”使该词从本轮移除并记为已掌握；“记错了”使答错次数加一并重新排到队尾。
+  - 点击“不认识”后显示释义和唯一的“下一个单词”按钮；点击后答错次数加一并重新排到队尾。
+  - 每次答错后该词会在本轮再次出现，再次出现时重新从“单词 + 音标 + 认识/不认识”的正面开始。
+  - 只有本轮所有不同单词都至少点击过一次“确认知道”后，本轮才结束。
+  - 保存期间禁用按钮，快速重复点击不会重复计数或一次跳过多个单词。
+- 答错次数统一累计：`不认识 → 下一个单词` 加 1，`认识 → 记错了` 加 1，`确认知道` 不加。
+- 本轮完成后进入“本轮完成”清单，按初始顺序列出本轮全部不同单词及释义，底部只提供“返回首页”。
+- 每次有效提交都在 SQLite 事务中立即保存；离开、强停或旋转屏幕后恢复同一活动轮、同一待答词和待答队列。尚未提交的“认识/不认识”选择不会写库，恢复时重新显示正面。
+- 设置页：
+  - 可修改当前词书和每日数量，修改立即保存。
+  - 显示当前词书的已掌握/总词数进度。
+  - 修改每日数量会调用完成状态重算：已完成日期不因调高目标而取消；未完成日期调低目标后若已达到新目标会立即记为已背。
+- 每日与连续学习：
+  - 每日已学数量按“词书 + 设备本地日期”独立统计，只计算当天首次确认知道的不同单词。
+  - 当天达到目标，或完成词书最后不足目标的剩余词，即记为当天已背。
+  - 连续天数按全局去重完成日期计算，同一天两本词书完成只算一天。
+  - 今天未完成但昨天完成时保留已有连续天数。
+  - 当天已背后仍可点击“开始学习”继续额外学习，今日已学和连续天数不会重复增加完成次数。
+- 已背复习：
+  - 当前词书当天已背后，首页在“开始学习”右侧显示“复习”。
+  - 复习页列出当前词书全部历史已掌握词，只读查看，不修改掌握状态、答错次数或最近答错时间。
+  - 条目显示英文单词、中文释义、“答错 N 次”，有数据时显示音标和词性，缺失字段不显示空标签。
+  - 排序规则：答错次数降序 → 最近答错时间降序（空值置后）→ 词书原始顺序升序。
+  - 当前词书没有已掌握词时显示“暂无已背单词”。
+- 全部功能离线运行，不需要登录或网络，不引入第三方 SDK。
 
 ## 暂不包含
 
-- 发音、搜索、统计图、每日目标、连续学习天数。
-- 登录、云同步、多设备同步。
-- 自定义导入词书、手动编辑待加强词。
-- 按日期计算的完整间隔重复算法。
-- 设置页、重置进度、复杂动画。
-
-界面保持初学者项目风格：标准 Activity、XML 布局、Material 3 默认主题、默认控件反馈和系统转场。
+- 发音、搜索、统计图、云同步和多设备同步。
+- 自定义导入词书、手动编辑单词或手动重置进度按钮。
+- 基于遗忘曲线的长期间隔重复；当前使用“本轮失败重排 + 每日目标”的学习闭环。
+- 自定义翻牌、装饰动画；界面使用 Material 3 默认反馈和系统默认转场。
 
 ## 技术环境
 
-- 语言：Java（源码兼容级别 11）+ XML
+- 语言：Java（源码/目标兼容级别 11）+ XML
+- 应用名称：`CardFlow`，应用内中文名：`词川`
 - 包名：`com.example.cardflow`
-- 构建：Gradle 9.6，Android Gradle Plugin 9.4.1
+- 构建：Gradle Wrapper 9.6.0，Android Gradle Plugin 9.4.1
+- Gradle Daemon JVM：25（见 `gradle/gradle-daemon-jvm.properties`）
 - Android SDK：compileSdk / targetSdk 37，minSdk 34
-- Gradle daemon JDK：25（见 `gradle/gradle-daemon-jvm.properties`）
-- 数据库：原生 `SQLiteOpenHelper`，数据库名为 `cardflow.db`，当前版本 2
-- 偏好设置：`SharedPreferences`（`cardflow_prefs`）
 - 目标模拟器：Pixel 8 / Android API 37.0（extension level 22），x86_64 Google Play 镜像
+- 数据库：原生 `SQLiteOpenHelper`，数据库名 `cardflow.db`，当前版本 **4**
+- 偏好设置：`SharedPreferences`（`cardflow_prefs`），保存 `onboarding_completed`、`selected_book_code`、`daily_goal`
+- 测试：JUnit 4 + AndroidX Instrumentation；没有新增 Robolectric 或第三方测试框架
 
-依赖保持精简，主要使用 AppCompat、Material、ConstraintLayout、Activity 和 JUnit 4。
+主要依赖保持精简：AppCompat、Material、ConstraintLayout、Activity；本地单元测试使用 JUnit 4；仪器测试使用 AndroidX Test / Espresso。
 
 ## 在 Android Studio 运行
 
 1. 使用 Android Studio 打开项目根目录。
-2. 确认已安装 Android SDK Platform 37.0（extension level 22）和对应 Build Tools。
-3. 选择 Pixel 8 / API 37 模拟器并启动。
+2. 确认已安装 Android SDK Platform 37.0（extension level 22）与对应 Build Tools。
+3. 启动 Pixel 8 / API 37 模拟器。
 4. 等待 Gradle Sync 完成，选择运行配置 `app`，点击 Run。
-5. 首次启动会显示“正在准备词库…”，模拟器上可能需要十几秒；完成后显示 CET4、CET6 及词条数量。
+5. 首次安装或清除应用数据后，会先看到“正在准备词库…”，随后进入首次引导；词库已准备好时再次启动会直接进入首页。
 
-## 命令行构建与测试（Windows PowerShell）
+## 命令行构建、测试与安装（Windows PowerShell）
 
 ```powershell
 .\gradlew.bat testDebugUnitTest
 .\gradlew.bat assembleDebug
 ```
+
+连接并启动 Pixel 8 模拟器后，还可以运行仪器测试（完成后 Gradle 可能卸载调试包，手动演示前重新安装即可）：
+
+```powershell
+.\gradlew.bat connectedDebugAndroidTest
+```
+
+当前本地自动化规模：
+
+- JUnit：6 个测试类、33 个测试。
+- Pixel 8 仪器测试：3 个测试类、11 个测试。
+- `RoundCompleteListInstrumentedTest` 在 Pixel 8 上构建 100 条完成记录并验证 ListView 加载、滚动到底与行复用；当前机器一次实测加载耗时约 2.2 秒，无 OOM/崩溃。
 
 Debug APK 位于：
 
@@ -60,76 +102,120 @@ Debug APK 位于：
 app\build\outputs\apk\debug\app-debug.apk
 ```
 
-安装并启动（要求 `adb` 在 PATH 中，且模拟器已运行）：
+以下 PowerShell 命令使用本机 Android SDK 中的 `adb`：
 
 ```powershell
-adb install -r app\build\outputs\apk\debug\app-debug.apk
-adb shell am start -n com.example.cardflow/.MainActivity
+$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+& $adb install -r app\build\outputs\apk\debug\app-debug.apk
+& $adb shell am start -n com.example.cardflow/.MainActivity
 ```
 
-当前本地 JUnit 共 19 个测试，覆盖队列优先级、10 词上限、待加强/未学习补足、去重、评价锁、计数一致性及最新状态转换。
+清除应用数据（会清空偏好、学习轮、已掌握记录和每日统计，用于重新演示首次流程）：
+
+```powershell
+& $adb shell pm clear com.example.cardflow
+& $adb shell am start -n com.example.cardflow/.MainActivity
+```
+
+强制停止应用（验证活动轮和偏好持久化时可使用）：
+
+```powershell
+& $adb shell am force-stop com.example.cardflow
+```
+## 数据库 v4 与迁移
+
+当前数据库版本为 **4**，只保留新学习模型需要的表：
+
+- `word_books`、`words`：内置词书和词条。
+- `word_learning`：每个单词的学习事实，`learned_at IS NOT NULL` 表示已掌握；保存 `learned_at`、`learned_date`、`wrong_count`、`last_wrong_at`。
+- `learning_rounds`：学习轮及状态、初始数量、剩余待确认数量和完成时间；部分唯一索引保证每本词书最多一个 `ACTIVE` 轮。
+- `learning_round_items`：轮内不同单词、初始位置、`pending_order`、确认状态、本轮答错次数与最近作答时间；主键 `(round_id, word_id)`，同轮 `initial_position`/`pending_order` 唯一。
+- `daily_book_stats`：按 `(book_id, study_date)` 保存每日已学不同词数、是否已背、完成时目标与完成时间。
+
+关键事务：
+
+- `recordMistake`：校验活动轮队首后，在同一事务中把词级 `wrong_count` 和本轮答错次数加一、更新最近答错时间，并把 `pending_order` 移到当前最大值之后，形成持久化 FIFO 队尾。
+- `confirmKnown`：标记该轮项已确认、减少待确认数；若是首次掌握，则写 `learned_at/learned_date` 并增加当日已学不同词数；最后一项确认后完成活动轮，并在达到目标或词书完成时写入当日完成。
+- `reconcileDailyCompletion`：设置页修改每日目标时调用；已完成记录永不被调高目标取消，未完成记录按新目标重新判断。
+
+迁移与重置说明：
+
+- **全新安装**：`onCreate` 只创建 v4 新表并导入内置词书，不再创建 `word_progress`、`study_sessions`、`study_session_words`。
+- **v3 → v4**：保留 `word_books`、`words` 和新学习表数据，仅删除上述三张旧表。
+- **v2 → v4**：先补建四张新学习表，再删除三张旧表；保留两本词书与词条，旧三档进度和旧会话不迁移。
+- 当前版本的 `cardflow_prefs` 偏好独立于数据库；数据库升级保留偏好，`pm clear` 或卸载会同时清空偏好与数据库。
+- 演示或测试需要重置时使用 `adb shell pm clear com.example.cardflow`，不需要手工修改 SQLite 文件。
 
 ## 词库预处理
 
-生成的规范 JSON 已提交在：
+规范 JSON 已提交在：
 
 ```text
 app\src\main\assets\wordbooks\cet4.json
 app\src\main\assets\wordbooks\cet6.json
 ```
 
-普通构建不要求原始 TXT 文件存在。若要重新从原始词库生成，可运行：
+普通构建与运行不要求原始 TXT 存在。脚本默认读取 `C:\Download\Download_Temps\CET4_edited.txt` 与 `CET6_edited.txt`，并写入上述 assets 目录：
 
 ```powershell
-$cet4 = "D:\your-data\CET4_edited.txt"
-$cet6 = "D:\your-data\CET6_edited.txt"
+python tools\preprocess_wordbooks.py
+```
+
+若原始文件在其他目录，可显式指定：
+
+```powershell
 python tools\preprocess_wordbooks.py `
-  --cet4 $cet4 `
-  --cet6 $cet6 `
+  --cet4 "D:\your-data\CET4_edited.txt" `
+  --cet6 "D:\your-data\CET6_edited.txt" `
   --output-dir app\src\main\assets\wordbooks
 ```
 
-脚本会跳过标题/分组行、保留可选音标和词性、按规范化词头保留首次词条并输出统计。当前脚本只使用 Python 标准库。
+脚本只使用 Python 标准库，会跳过标题/分组行和无效行，保留可选音标与词性，按规范化词头去重并输出统计。最终内置数量为 CET4 4540、CET6 2271。
 
 ## 项目结构
 
 ```text
 app/src/main/java/com/example/cardflow/
-  MainActivity.java            首页、词书选择、进度与学习入口
-  StudyActivity.java           学习卡片、答案显隐、评价保存
-  SummaryActivity.java         本轮结果统计
-  WeakWordsActivity.java       待加强列表
-  CardFlowDatabaseHelper.java  SQLite v2、词书导入、会话与进度事务
-  StudyQueuePolicy.java        10 词队列与待加强优先规则
-  StudySession.java            会话快照模型
-  BookProgress.java            首页进度模型
-  WeakWord.java / WeakWordAdapter.java
-  Word.java / WordBook.java / Rating.java / StudyRound.java
+  MainActivity.java            首次引导、首页看板、首页/设置底栏与偏好变更
+  StudyActivity.java           掌握式学习状态机、保存与活动轮恢复
+  RoundCompleteActivity.java   本轮完成清单页面
+  ReviewActivity.java          当前词书已背单词只读复习页
+  RoundCompleteAdapter.java    完成清单行适配器
+  LearnedWordAdapter.java      复习列表行适配器
+  AppPreferences.java          cardflow_prefs 偏好封装
+  DailyGoalOptions.java        固定每日数量 5..100
+  CardFlowDatabaseHelper.java  SQLite v4 建表、v2/v3→v4 升级与词书导入
+  LearningRepository.java      活动轮、答错重排、确认掌握、每日统计、看板与复习查询
+  MasteryQueue.java            掌握式纯队列状态转换
+  LearningQueueEntry.java      队列条目不可变模型
+  WrongCountRules.java         统一答错计数规则
+  DailyLearningCalculator.java 连续天数、预计天数、目标调整完成规则
+  ReviewSort.java              复习排序纯比较器
+  LearningRound.java / LearningRoundItem.java / RoundSnapshot.java
+  BookLearningSummary.java / TodayBookState.java / DailyBookStats.java / HomeDashboardState.java
+  LearnedWordItem.java / Word.java / WordBook.java
 
-app/src/main/assets/wordbooks/  内置 CET4/CET6 JSON
+app/src/main/res/layout/
+  activity_main.xml
+  activity_study.xml
+  activity_round_complete.xml / activity_round_complete_item.xml
+  activity_review.xml / activity_review_word_item.xml
+
+app/src/main/assets/wordbooks/  CET4/CET6 JSON
 app/src/test/                   JUnit 4 纯规则测试
-tools/preprocess_wordbooks.py   词库离线预处理
-tools/sync_gitee.py             主仓到 Gitee 的 SHA-1 镜像脚本
-openspec/                       规格、设计与归档记录
+app/src/androidTest/            Pixel 8 数据库/完成清单仪器测试
+tools/preprocess_wordbooks.py   离线词书预处理
+tools/sync_gitee.py             SHA-256 主仓到 SHA-1 Gitee 镜像脚本
+openspec/                       有效规格、变更设计与归档记录
 ```
-
-## 数据库概览
-
-数据库版本为 2，包含：
-
-- `word_books`、`words`：词书与词条。
-- `word_progress`：每个单词最新状态（`KNOWN` / `UNCLEAR` / `UNKNOWN`）与更新时间。
-- `study_sessions`：学习轮、词书、状态、当前位置与完成时间；部分唯一索引保证每本词书最多一个 `ACTIVE` 会话。
-- `study_session_words`：有序队列及每张卡片的评价。
-
-提交评价时，本轮 rating、单词进度、会话当前位置与最后一词的 `COMPLETED` 标记在同一 SQLite 事务中更新；失败时整笔回滚。
 
 ## Git 与远端同步
 
-- 本地主仓库使用 **SHA-256**，主分支为 `main`。
-- GitHub 是唯一直接推送远端 `origin`：`git@github.com:CY68GI/CardFlow.git`。
-- Gitee 空仓库只支持 SHA-1，不配置为直接 push 远端；使用脚本转换为临时 SHA-1 裸仓后镜像推送：`git@gitee.com:CY68EWZRY/CardFlow.git`。
-- GitHub 提交哈希是 64 位十六进制，Gitee 镜像哈希是 40 位十六进制；两者不同是对象格式不同导致的预期结果。
+- 本地主仓和 GitHub 使用 **SHA-256**，主分支 `main`。
+- GitHub 是直接推送远端 `origin`：`git@github.com:CY68GI/CardFlow.git`。
+- Gitee 仓库使用 **SHA-1**，不配置成直接 push 远端；`tools/sync_gitee.py` 用 `git fast-export`/`git fast-import` 生成临时 SHA-1 裸仓后推送镜像：`git@gitee.com:CY68EWZRY/CardFlow.git`。
+- GitHub 本地提交哈希是 64 位十六进制，Gitee 镜像哈希是 40 位十六进制；两者不同是对象格式差异所致。
+- 脚本不使用强制推送，推送后核对远端 `refs/heads/main` 与生成的镜像 SHA-1 一致；SSH 密钥和认证信息只在本机，不写入仓库。
 
 常规提交流程：
 
@@ -143,30 +229,72 @@ git push origin main
 python tools\sync_gitee.py
 ```
 
-`sync_gitee.py` 默认推送 Gitee；也可用 `--remote` 指向本地测试裸仓。脚本不使用强制推送，并在推送后核对 Gitee 的 `refs/heads/main` 与生成的 SHA-1 镜像一致。SSH 密钥和认证信息只保留在本机，不写入仓库。
-
-## 三分钟演示建议
-
-演示前可清除测试数据，展示完整首次流程：
+最终核对可分别查看本地、GitHub 和 Gitee 的 `main`：
 
 ```powershell
-adb shell pm clear com.example.cardflow
+git rev-parse HEAD
+git ls-remote origin refs/heads/main
+git ls-remote git@gitee.com:CY68EWZRY/CardFlow.git refs/heads/main
+```
+## 三分钟演示脚本
+
+演示前重新安装并清空数据（如果调试包已安装，可省略 install）：
+
+```powershell
+$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+& $adb install -r app\build\outputs\apk\debug\app-debug.apk
+& $adb shell pm clear com.example.cardflow
+& $adb shell am start -n com.example.cardflow/.MainActivity
 ```
 
-1. **0:00–0:30 词书与初始状态**：启动应用，指出首次准备状态、CET4 默认选中、CET4 4540 与 CET6 2271；切换到 CET6 再切回，展示选择持久化。
-2. **0:30–1:15 一轮卡片**：在 CET4 点击“开始学习”，指出正面只显示单词与进度；点击“显示答案”，展示释义和可选音标/词性；对前几张分别选择“不认识”“模糊”“认识”，演示快速点击不会重复计数。
-3. **1:15–1:50 中断与续学**：在未完成时返回首页，展示“已认识 / 待加强 / 未学习”和“继续学习（第 X / 10 张）”；强制停止并重开，继续同一张卡片。
-4. **1:50–2:20 结果页**：快速完成剩余卡片，展示结果页总数和三类数量；点击返回首页。
-5. **2:20–2:50 待加强闭环**：打开“待加强列表（N）”，展示排序和空字段隐藏；开始下一轮，指出待加强词排在新词前；把“不认识”重评为“认识”，返回首页展示已认识加一、待加强减一且列表移除。
-6. **2:50–3:00 技术收口**：说明 SQLite 单事务保存、活动轮唯一索引、GitHub SHA-256 主仓与 Gitee SHA-1 镜像流程。
+等待模拟器完成首次词库导入。为了在三分钟内完成一轮，以下演示使用 **CET4 / 每日 5 词**。
+
+1. **0:00–0:30 首次引导与主界面**
+   - 指出启动时的“正在准备词库…”。
+   - 引导页默认 CET4 / 10；打开每日数量列表，说明只能选择 5、10、20、30、40、50、60、70、80、90、100，选择 **5 词/天**。
+   - 确认后展示底栏只有“首页”和“设置”；短暂打开设置页说明可更换词书/每日数量并查看当前词书进度，再回首页。
+
+2. **0:30–1:35 掌握式学习闭环**
+   - 点击“开始学习”，本轮初始为 5 个不同未学习词。
+   - 第一张 `a`：指出正面只有单词和“认识 / 不认识”，没有释义；该词没有音标，也不显示空标签。
+   - 点“认识”展示释义和“确认知道 / 记错了”；点“记错了”，说明答错加 1 并移到本轮队尾。
+   - 下一张 `abandon`：展示单词下方的音标；点“不认识”，底部只出现“下一个单词”；点击后答错加 1 并移到队尾。
+   - 对 `ability`、`able`、`abnormal` 依次“认识 → 确认知道”，它们从待确认队列移除。
+   - 队尾的 `a`、`abandon` 再次出现时仍从“单词 + 音标 + 认识/不认识”正面开始；确认它们后本轮结束。
+   - 完成页按初始顺序展示 `a, abandon, ability, able, abnormal` 及全部释义，底部只有“返回首页”；点击返回。
+
+3. **1:35–2:15 每日看板与目标修改**
+   - 首页显示 `连续学习 1 天`、`已掌握 5 / 4540`、`预计还需 907 天`、`今日已背`、`今日已学 5 词`；当天已背后“开始学习”仍可用，右侧出现“复习”。
+   - 可打开设置把每日数量从 5 改为 20，再回首页：当天仍为“今日已背”，预计天数按新目标更新为 227 天，说明已完成日期不会被调高目标取消。
+   - 可切换到 CET6 后返回首页：CET6 显示自己的“今日未背”，全局连续天数仍保留，且因 CET6 当天未完成不显示“复习”；再切回 CET4。
+
+4. **2:15–2:50 已背复习**
+   - 点击“复习”，顶部显示 `CET4 · 已背 5 词`。
+   - 展示当前词书全部已掌握词及单词、音标/词性（存在时）、释义和“答错 N 次”；`a` 与 `abandon` 各答错 1 次，按最近答错时间排在前面，其余按原始顺序。
+   - 说明列表只读；点击“返回”回到首页，掌握状态与错误次数未被修改。
+
+5. **2:50–3:00 技术收口**
+   - 总结：学习与答错重排使用 SQLite 单事务保存，每本词书一个活动轮；每日目标 5–100；数据库为 v4；完整测试与构建命令可重复执行；GitHub 为 SHA-256 主仓，Gitee 通过脚本镜像 SHA-1。
+   - 若时间允许，可补充：设置 100 词目标开始学习会创建 100 个不同未学习词；自动测试已验证 100 条完成清单的加载与滚动性能。
 
 ## OpenSpec
 
-项目使用 OpenSpec 记录规格与分阶段计划。开发时可查看：
+项目使用 OpenSpec 记录行为规格、设计、任务和归档：
 
 ```powershell
 openspec list
 openspec list --specs
+openspec validate --specs --strict
 ```
 
-已完成计划归档在 `openspec/changes/archive/`，当前有效规格位于 `openspec/specs/`。
+有效规格位于 `openspec/specs/`，各阶段计划及归档记录位于 `openspec/changes/archive/`。最终有效能力包括：
+
+- `app-shell`
+- `onboarding-and-settings`
+- `wordbook-library`
+- `card-study-round`
+- `study-progress`
+- `daily-learning-dashboard`
+- `learned-word-review`
+
+旧 `weak-word-review` 能力已退休，不再作为有效规格维护。

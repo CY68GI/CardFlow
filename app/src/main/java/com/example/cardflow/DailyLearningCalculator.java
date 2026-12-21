@@ -54,6 +54,19 @@ public final class DailyLearningCalculator {
         return bookFinished || learnedCount >= dailyGoal;
     }
 
+    public static boolean shouldReconcileDailyCompletion(boolean alreadyCompleted,
+                                                           int learnedCount, int dailyGoal,
+                                                           boolean bookFinished) {
+        requirePositiveGoal(dailyGoal);
+        if (learnedCount < 0) {
+            throw new IllegalArgumentException("learnedCount must not be negative");
+        }
+        if (alreadyCompleted || learnedCount == 0) {
+            return false;
+        }
+        return isDayCompleted(learnedCount, dailyGoal, bookFinished);
+    }
+
     private static void requirePositiveGoal(int dailyGoal) {
         if (dailyGoal <= 0) {
             throw new IllegalArgumentException("dailyGoal must be positive");

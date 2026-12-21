@@ -85,6 +85,34 @@ public class DailyLearningCalculatorTest {
         assertTrue(DailyLearningCalculator.isDayCompleted(3, 10, true));
     }
 
+    @Test
+    public void goalReconciliationNeverRevokesCompletedDay() {
+        assertFalse(DailyLearningCalculator.shouldReconcileDailyCompletion(
+                true, 8, 100, false));
+    }
+
+    @Test
+    public void loweringGoalCompletesDayWhenAlreadyEnoughLearned() {
+        assertTrue(DailyLearningCalculator.shouldReconcileDailyCompletion(
+                false, 8, 5, false));
+        assertTrue(DailyLearningCalculator.shouldReconcileDailyCompletion(
+                false, 4, 4, false));
+    }
+
+    @Test
+    public void raisingGoalKeepsDayIncompleteUntilNewTargetIsReached() {
+        assertFalse(DailyLearningCalculator.shouldReconcileDailyCompletion(
+                false, 8, 20, false));
+        assertTrue(DailyLearningCalculator.shouldReconcileDailyCompletion(
+                false, 20, 20, false));
+    }
+
+    @Test
+    public void zeroLearnedDoesNotCompleteDayEvenForFinishedBook() {
+        assertFalse(DailyLearningCalculator.shouldReconcileDailyCompletion(
+                false, 0, 10, true));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void nonPositiveGoalIsRejected() {
         DailyLearningCalculator.estimatedDays(5, 0);

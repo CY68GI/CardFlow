@@ -141,6 +141,31 @@ public class MasteryQueueTest {
         assertEquals(101, queue.getNextPendingOrder());
     }
 
+    @Test
+    public void repeatedMistakesAccumulateWhileConfirmedKnownLeavesCountUnchanged() {
+        MasteryQueue queue = queueOf(1, 2);
+
+        assertTrue(queue.recordMistake(1));
+        assertTrue(queue.recordMistake(2));
+        assertTrue(queue.recordMistake(1));
+
+        assertEquals(2, findEntry(queue, 1).getRoundWrongCount());
+        assertEquals(1, findEntry(queue, 2).getRoundWrongCount());
+        assertTrue(queue.confirmKnown(2));
+        assertEquals(1, findEntry(queue, 2).getRoundWrongCount());
+        assertTrue(queue.confirmKnown(1));
+        assertEquals(2, findEntry(queue, 1).getRoundWrongCount());
+        assertTrue(queue.isFinished());
+    }
+
+    private static LearningQueueEntry findEntry(MasteryQueue queue, long wordId) {
+        for (LearningQueueEntry entry : queue.getAllEntries()) {
+            if (entry.getWordId() == wordId) {
+                return entry;
+            }
+        }
+        throw new AssertionError("Missing queue entry: " + wordId);
+    }
     private static MasteryQueue queueOf(long... ids) {
         List<Word> words = new ArrayList<>();
         for (long id : ids) {
