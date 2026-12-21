@@ -298,3 +298,11 @@ openspec validate --specs --strict
 - `learned-word-review`
 
 旧 `weak-word-review` 能力已退休，不再作为有效规格维护。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。
+
+你可以自由使用、复制、修改、合并、发布、分发、再许可或销售本软件的副本，但需要保留原版权声明和许可声明。本软件按“现状”提供，不附带任何明示或暗示的担保。
+
+第三方依赖仍遵循其各自的许可证。
