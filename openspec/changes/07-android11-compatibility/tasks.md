@@ -16,14 +16,14 @@
 ## 3. 发布包准备
 
 - [x] 3.1 用课程演示沿用方式为优化 Release APK 签名，生成 `build/release/CardFlow-v1.0.1.apk`，确认 `apksigner verify` 成功并记录文件大小与 SHA-256
-- [ ] 3.2 编写 `v1.0.1` Release 说明，包含 Android 11 最低要求、版本与包名、主要功能不变、源码提交、APK 大小与 SHA-256、MIT 许可证以及调试证书签名说明；核对说明与最终 APK 信息一致
+- [x] 3.2 编写 `v1.0.1` Release 说明，包含 Android 11 最低要求、版本与包名、主要功能不变、源码提交、APK 大小与 SHA-256、MIT 许可证以及调试证书签名说明；核对说明与最终 APK 信息一致
 
 ## 4. 版本控制与 Release 发布
 
-- [ ] 4.1 审查并提交实现、规格与文档改动，推送 `main` 到 GitHub，再运行 `python tools/sync_gitee.py`；核对本地 / GitHub SHA-256 与 Gitee SHA-1 均指向对应最终提交
-- [ ] 4.2 在最终发布提交创建本地注释标签 `v1.0.1` 并推送至 GitHub，确认远端解引用后的提交与本地 `main` HEAD 一致
-- [ ] 4.3 在 GitHub 创建 `v1.0.1` 正式 Release 并上传 `CardFlow-v1.0.1.apk` 与说明，确认其非草稿、非预发布且为 Latest；重新下载附件核对 SHA-256
-- [ ] 4.4 在 Gitee 创建 `v1.0.1` 正式 Release、确认标签指向镜像 `main` 并上传同一 APK 与说明；重新下载附件核对 SHA-256 与 GitHub 一致
+- [x] 4.1 审查并提交实现、规格与文档改动，推送 `main` 到 GitHub，再运行 `python tools/sync_gitee.py`；核对本地 / GitHub SHA-256 与 Gitee SHA-1 均指向对应最终提交
+- [x] 4.2 在最终发布提交创建本地注释标签 `v1.0.1` 并推送至 GitHub，确认远端解引用后的提交与本地 `main` HEAD 一致
+- [x] 4.3 在 GitHub 创建 `v1.0.1` 正式 Release 并上传 `CardFlow-v1.0.1.apk` 与说明，确认其非草稿、非预发布且为 Latest；重新下载附件核对 SHA-256
+- [x] 4.4 在 Gitee 创建 `v1.0.1` 正式 Release、确认标签指向镜像 `main` 并上传同一 APK 与说明；重新下载附件核对 SHA-256 与 GitHub 一致
 
 ## Workflow follow-up
 
