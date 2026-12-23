@@ -6,8 +6,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -38,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int PAGE_NONE = -1;
     private static final int PAGE_HOME = 0;
     private static final int PAGE_SETTINGS = 1;
+    private static final int PAGE_SEARCH = 2;
 
     private final ExecutorService databaseExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -52,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
     private View mainContainer;
     private View homeContainer;
     private View settingsContainer;
+    private View searchContainer;
     private BottomNavigationView bottomNavigation;
 
     private RadioGroup onboardingBookGroup;
@@ -76,6 +82,13 @@ public class MainActivity extends AppCompatActivity {
     private Spinner settingsDailyGoalSpinner;
     private TextView settingsProgressText;
 
+    private TextView searchBookText;
+    private EditText searchInput;
+    private MaterialButton searchSubmitButton;
+    private TextView searchStatusText;
+    private ListView searchResultsList;
+    private WordSearchResultAdapter searchAdapter;
+
     private List<WordBook> wordBooks = Collections.emptyList();
     private int currentPage = PAGE_NONE;
     private boolean updatingSettingsBookGroup;
@@ -85,6 +98,8 @@ public class MainActivity extends AppCompatActivity {
     private int studyRequestId;
     private int progressRequestId;
     private int goalChangeRequestId;
+    private int searchRequestId;
+    private String searchedBookCode;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -114,6 +129,7 @@ public class MainActivity extends AppCompatActivity {
         setupBottomNavigation();
         setupOnboardingButton();
         setupHomeButtons();
+        setupSearchListeners();
         setupSettingsListeners();
         setupBackNavigation();
         loadWordBooks();
@@ -137,6 +153,7 @@ public class MainActivity extends AppCompatActivity {
         studyRequestId++;
         progressRequestId++;
         goalChangeRequestId++;
+        searchRequestId++;
         databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -151,6 +168,7 @@ public class MainActivity extends AppCompatActivity {
         mainContainer = findViewById(R.id.main_container);
         homeContainer = findViewById(R.id.home_container);
         settingsContainer = findViewById(R.id.settings_container);
+        searchContainer = findViewById(R.id.search_container);
         bottomNavigation = findViewById(R.id.bottom_navigation);
 
         onboardingBookGroup = findViewById(R.id.onboarding_book_group);
@@ -174,6 +192,14 @@ public class MainActivity extends AppCompatActivity {
         settingsCet6Button = findViewById(R.id.settings_cet6);
         settingsDailyGoalSpinner = findViewById(R.id.settings_daily_goal_spinner);
         settingsProgressText = findViewById(R.id.settings_progress_text);
+
+        searchBookText = findViewById(R.id.search_book_text);
+        searchInput = findViewById(R.id.search_input);
+        searchSubmitButton = findViewById(R.id.search_submit_button);
+        searchStatusText = findViewById(R.id.search_status_text);
+        searchResultsList = findViewById(R.id.search_results_list);
+        searchAdapter = new WordSearchResultAdapter(this);
+        searchResultsList.setAdapter(searchAdapter);
     }
 
     private void setupDailyGoalSpinners() {
@@ -207,9 +233,7 @@ public class MainActivity extends AppCompatActivity {
             if (updatingBottomNavigation) {
                 return true;
             }
-            int targetPage = item.getItemId() == R.id.nav_settings
-                    ? PAGE_SETTINGS
-                    : PAGE_HOME;
+            int targetPage = pageForMenuItem(item.getItemId());
             if (targetPage != currentPage) {
                 showMainPage(targetPage);
             }
@@ -226,6 +250,148 @@ public class MainActivity extends AppCompatActivity {
         reviewButton.setOnClickListener(view -> openReview());
     }
 
+    private void setupSearchListeners() {
+        searchSubmitButton.setOnClickListener(view -> submitSearch());
+        searchInput.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                submitSearch();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private int pageForMenuItem(int itemId) {
+        if (itemId == R.id.nav_settings) {
+            return PAGE_SETTINGS;
+        }
+        if (itemId == R.id.nav_search) {
+            return PAGE_SEARCH;
+        }
+        return PAGE_HOME;
+    }
+
+    private int menuItemForPage(int page) {
+        if (page == PAGE_SETTINGS) {
+            return R.id.nav_settings;
+        }
+        if (page == PAGE_SEARCH) {
+            return R.id.nav_search;
+        }
+        return R.id.nav_home;
+    }
+
+    private void submitSearch() {
+        WordBook selected = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selected == null) {
+            return;
+        }
+        WordSearchQuery query = WordSearchQuery.from(searchInput.getText().toString());
+        final int requestId = ++searchRequestId;
+        hideKeyboard();
+        searchAdapter.setItems(Collections.emptyList());
+        searchResultsList.setVisibility(View.GONE);
+        if (query.isBlank()) {
+            searchedBookCode = null;
+            searchStatusText.setText(R.string.search_empty_query);
+            searchStatusText.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        final String bookCode = selected.getCode();
+        final long bookId = selected.getId();
+        searchedBookCode = null;
+        searchStatusText.setText(R.string.search_loading);
+        searchStatusText.setVisibility(View.VISIBLE);
+        databaseExecutor.execute(() -> {
+            try {
+                List<WordSearchItem> results;
+                try (WordSearchRepository repository =
+                             new WordSearchRepository(getApplicationContext())) {
+                    results = repository.search(bookId, query);
+                }
+                mainHandler.post(() -> {
+                    if (!isCurrentSearchRequest(requestId, bookCode)) {
+                        return;
+                    }
+                    showSearchResults(bookCode, results);
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to search words", error);
+                mainHandler.post(() -> {
+                    if (isCurrentSearchRequest(requestId, bookCode)) {
+                        showSearchFailure();
+                    }
+                });
+            }
+        });
+    }
+
+    private void showSearchResults(String bookCode, List<WordSearchItem> results) {
+        searchedBookCode = bookCode;
+        searchAdapter.setItems(results);
+        if (results.isEmpty()) {
+            searchStatusText.setText(R.string.search_no_results);
+            searchStatusText.setVisibility(View.VISIBLE);
+            searchResultsList.setVisibility(View.GONE);
+            return;
+        }
+        searchStatusText.setVisibility(View.GONE);
+        searchResultsList.setVisibility(View.VISIBLE);
+        searchResultsList.setSelection(0);
+    }
+
+    private void showSearchFailure() {
+        searchedBookCode = null;
+        searchAdapter.setItems(Collections.emptyList());
+        searchStatusText.setText(R.string.search_failed);
+        searchStatusText.setVisibility(View.VISIBLE);
+        searchResultsList.setVisibility(View.GONE);
+    }
+
+    private boolean isCurrentSearchRequest(int requestId, String bookCode) {
+        return requestId == searchRequestId
+                && bookCode.equals(appPreferences.getSelectedBookCode())
+                && !isFinishing()
+                && !isDestroyed();
+    }
+
+    private void resetSearchForBookChange() {
+        searchRequestId++;
+        searchedBookCode = null;
+        if (searchAdapter != null) {
+            searchAdapter.setItems(Collections.emptyList());
+        }
+        if (searchResultsList != null) {
+            searchResultsList.setVisibility(View.GONE);
+        }
+        if (searchStatusText != null) {
+            searchStatusText.setText(R.string.search_initial_hint);
+            searchStatusText.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void syncSearchPageForSelectedBook(WordBook selectedBook) {
+        if (selectedBook == null) {
+            return;
+        }
+        searchBookText.setText(getString(R.string.search_book_format, selectedBook.getName()));
+        if (searchedBookCode != null && !searchedBookCode.equals(selectedBook.getCode())) {
+            resetSearchForBookChange();
+        }
+    }
+
+    private void hideKeyboard() {
+        View focused = getCurrentFocus();
+        if (focused == null) {
+            return;
+        }
+        InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (manager != null) {
+            manager.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+        }
+    }
+
     private void setupSettingsListeners() {
         settingsBookGroup.setOnCheckedChangeListener((group, checkedId) -> {
             if (updatingSettingsBookGroup) {
@@ -237,6 +403,7 @@ public class MainActivity extends AppCompatActivity {
             }
             if (!selected.getCode().equals(appPreferences.getSelectedBookCode())) {
                 appPreferences.setSelectedBookCode(selected.getCode());
+                resetSearchForBookChange();
             }
             onboardingBookGroup.check(bookCodeToRadioId(selected.getCode(), false));
             showSelectedBook(selected);
@@ -264,7 +431,7 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (currentPage == PAGE_SETTINGS) {
+                if (currentPage == PAGE_SETTINGS || currentPage == PAGE_SEARCH) {
                     showMainPage(PAGE_HOME);
                     return;
                 }
@@ -351,6 +518,7 @@ public class MainActivity extends AppCompatActivity {
         mainContainer.setVisibility(View.GONE);
         homeContainer.setVisibility(View.GONE);
         settingsContainer.setVisibility(View.GONE);
+        searchContainer.setVisibility(View.GONE);
         currentPage = PAGE_NONE;
 
         String selectedCode = appPreferences.getSelectedBookCode();
@@ -381,8 +549,9 @@ public class MainActivity extends AppCompatActivity {
         mainContainer.setVisibility(View.VISIBLE);
         homeContainer.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
         settingsContainer.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
+        searchContainer.setVisibility(page == PAGE_SEARCH ? View.VISIBLE : View.GONE);
 
-        int selectedItemId = page == PAGE_SETTINGS ? R.id.nav_settings : R.id.nav_home;
+        int selectedItemId = menuItemForPage(page);
         if (bottomNavigation.getSelectedItemId() != selectedItemId) {
             updatingBottomNavigation = true;
             bottomNavigation.setSelectedItemId(selectedItemId);
@@ -395,6 +564,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (page == PAGE_SETTINGS) {
             syncSettingsFromPreferences();
+        }
+        if (page == PAGE_SEARCH) {
+            syncSearchPageForSelectedBook(selectedBook);
         }
         refreshCurrentBookState();
     }
@@ -687,6 +859,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void showSelectedBook(WordBook book) {
         currentWordbookText.setText(book.getName());
+        if (searchBookText != null) {
+            searchBookText.setText(getString(R.string.search_book_format, book.getName()));
+        }
     }
 
     private void showPreparing() {

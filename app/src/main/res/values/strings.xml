@@ -8,6 +8,7 @@
     <string name="wordbook_cet6">CET6</string>
     <string name="wordbook_option_format">%1$s（%2$d 词）</string>
     <string name="nav_home">首页</string>
+    <string name="nav_search">搜索</string>
     <string name="nav_settings">设置</string>
     <string name="onboarding_heading">先完成学习设置</string>
     <string name="onboarding_description">选择要背的词书和每日单词数量，之后可在设置中随时修改。</string>
@@ -58,4 +59,15 @@
     <string name="review_part_of_speech_format">词性：%1$s</string>
     <string name="review_meaning_format">释义：%1$s</string>
     <string name="review_wrong_count_format">答错 %1$d 次</string>
+    <string name="search_title">单词搜索</string>
+    <string name="search_book_format">当前词书：%1$s</string>
+    <string name="search_input_hint">输入英文或中文释义</string>
+    <string name="search_submit">搜索</string>
+    <string name="search_initial_hint">输入英文或中文释义搜索当前词书</string>
+    <string name="search_empty_query">请输入关键词</string>
+    <string name="search_loading">正在搜索…</string>
+    <string name="search_no_results">未找到相关单词</string>
+    <string name="search_failed">搜索失败，请重试。</string>
+    <string name="search_status_mastered">已掌握</string>
+    <string name="search_status_unlearned">未学习</string>
 </resources>
