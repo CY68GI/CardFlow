@@ -117,6 +117,8 @@ public class MainActivity extends AppCompatActivity {
     private TextView practiceBookText;
     private TextView practiceWrongCountText;
     private MaterialButton practiceWrongStartButton;
+    private TextView practiceSpellingCountText;
+    private MaterialButton practiceSpellingStartButton;
     private MaterialButton practiceRetryButton;
 
     private List<WordBook> wordBooks = Collections.emptyList();
@@ -261,6 +263,8 @@ public class MainActivity extends AppCompatActivity {
         practiceBookText = findViewById(R.id.practice_book_text);
         practiceWrongCountText = findViewById(R.id.practice_wrong_count_text);
         practiceWrongStartButton = findViewById(R.id.practice_wrong_start_button);
+        practiceSpellingCountText = findViewById(R.id.practice_spelling_count_text);
+        practiceSpellingStartButton = findViewById(R.id.practice_spelling_start_button);
         practiceRetryButton = findViewById(R.id.practice_retry_button);
     }
 
@@ -329,6 +333,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupPracticeListeners() {
         practiceWrongStartButton.setOnClickListener(view -> openWrongReview());
+        practiceSpellingStartButton.setOnClickListener(view -> openSpellingPractice());
         practiceRetryButton.setOnClickListener(view -> refreshPracticeCandidates());
     }
 
@@ -646,21 +651,25 @@ public class MainActivity extends AppCompatActivity {
         practiceBookText.setText(getString(R.string.practice_book_format, selected.getName()));
         practiceWrongCountText.setText(R.string.practice_wrong_loading);
         practiceWrongStartButton.setEnabled(false);
+        practiceSpellingCountText.setText(R.string.spelling_loading);
+        practiceSpellingStartButton.setEnabled(false);
         practiceRetryButton.setVisibility(View.GONE);
         databaseExecutor.execute(() -> {
             try {
-                int candidateCount;
+                int wrongCount;
+                int masteredCount;
                 try (PracticeRepository repository =
                              new PracticeRepository(getApplicationContext())) {
-                    candidateCount = repository.countWrongReviewCandidates(bookId);
+                    wrongCount = repository.countWrongReviewCandidates(bookId);
+                    masteredCount = repository.countMasteredWords(bookId);
                 }
                 mainHandler.post(() -> {
                     if (isCurrentPracticeRequest(requestId, bookCode)) {
-                        applyPracticeCandidateCount(candidateCount);
+                        applyPracticeCandidateCounts(wrongCount, masteredCount);
                     }
                 });
             } catch (Exception error) {
-                Log.e(TAG, "Unable to read wrong review candidate count", error);
+                Log.e(TAG, "Unable to read practice candidate counts", error);
                 mainHandler.post(() -> {
                     if (isCurrentPracticeRequest(requestId, bookCode)) {
                         showPracticeFailure();
@@ -670,21 +679,31 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void applyPracticeCandidateCount(int candidateCount) {
+    private void applyPracticeCandidateCounts(int wrongCount, int masteredCount) {
         practiceRetryButton.setVisibility(View.GONE);
-        if (candidateCount > 0) {
+        if (wrongCount > 0) {
             practiceWrongCountText.setText(getString(
-                    R.string.practice_wrong_count_format, candidateCount));
+                    R.string.practice_wrong_count_format, wrongCount));
             practiceWrongStartButton.setEnabled(true);
         } else {
             practiceWrongCountText.setText(R.string.practice_wrong_empty);
             practiceWrongStartButton.setEnabled(false);
         }
+        if (masteredCount > 0) {
+            practiceSpellingCountText.setText(getString(
+                    R.string.practice_spelling_count_format, masteredCount));
+            practiceSpellingStartButton.setEnabled(true);
+        } else {
+            practiceSpellingCountText.setText(R.string.practice_spelling_empty);
+            practiceSpellingStartButton.setEnabled(false);
+        }
     }
 
     private void showPracticeFailure() {
-        practiceWrongCountText.setText(R.string.practice_wrong_load_failed);
+        practiceWrongCountText.setText(R.string.practice_load_failed);
         practiceWrongStartButton.setEnabled(false);
+        practiceSpellingCountText.setText(R.string.practice_load_failed);
+        practiceSpellingStartButton.setEnabled(false);
         practiceRetryButton.setVisibility(View.VISIBLE);
     }
 
@@ -703,6 +722,16 @@ public class MainActivity extends AppCompatActivity {
         }
         Intent intent = new Intent(this, WrongReviewActivity.class);
         intent.putExtra(WrongReviewActivity.EXTRA_BOOK_ID, selected.getId());
+        startActivity(intent);
+    }
+
+    private void openSpellingPractice() {
+        WordBook selected = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selected == null) {
+            return;
+        }
+        Intent intent = new Intent(this, SpellingPracticeActivity.class);
+        intent.putExtra(SpellingPracticeActivity.EXTRA_BOOK_ID, selected.getId());
         startActivity(intent);
     }
 

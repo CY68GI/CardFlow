@@ -92,9 +92,14 @@
     <string name="practice_wrong_count_format">可复习 %1$d 词</string>
     <string name="practice_wrong_empty">暂无错词</string>
     <string name="practice_wrong_loading">正在读取可复习错词…</string>
-    <string name="practice_wrong_load_failed">读取可复习错词失败，请重试。</string>
     <string name="practice_wrong_start">开始错词复习</string>
     <string name="practice_retry">重试</string>
+    <string name="practice_spelling_title">拼写练习</string>
+    <string name="practice_spelling_description">看中文释义输入英文，错误会重新排到本轮队尾。</string>
+    <string name="practice_spelling_count_format">可练习 %1$d 词</string>
+    <string name="practice_spelling_empty">暂无已掌握单词</string>
+    <string name="practice_spelling_start">开始拼写练习</string>
+    <string name="practice_load_failed">读取练习信息失败，请重试。</string>
     <string name="wrong_review_loading">正在准备错词复习…</string>
     <string name="wrong_review_empty">暂无错词</string>
     <string name="wrong_review_load_failed">加载错词复习失败，请重试。</string>
@@ -105,4 +110,17 @@
     <string name="wrong_review_save_failed">保存失败，请重试。</string>
     <string name="wrong_review_complete_title">本轮复习完成</string>
     <string name="wrong_review_back">返回练习</string>
+    <string name="spelling_loading">正在准备拼写练习…</string>
+    <string name="spelling_empty">暂无已掌握单词</string>
+    <string name="spelling_load_failed">加载拼写练习失败，请重试。</string>
+    <string name="spelling_progress_format">待拼写 %1$d / %2$d 词</string>
+    <string name="spelling_input_hint">输入英文单词</string>
+    <string name="spelling_check">检查</string>
+    <string name="spelling_blank">请输入英文单词</string>
+    <string name="spelling_save_failed">保存失败，请重试。</string>
+    <string name="spelling_correct">拼写正确</string>
+    <string name="spelling_wrong_format">拼写错误，正确答案：%1$s</string>
+    <string name="spelling_next_word">下一个单词</string>
+    <string name="spelling_complete_title">拼写练习完成</string>
+    <string name="spelling_back">返回练习</string>
 </resources>

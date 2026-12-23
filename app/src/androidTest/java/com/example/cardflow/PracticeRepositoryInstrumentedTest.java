@@ -16,6 +16,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 @RunWith(AndroidJUnit4.class)
@@ -123,6 +124,48 @@ public class PracticeRepositoryInstrumentedTest {
             // Expected: no matching learning row.
         }
         assertEquals(2, queryLong("SELECT COUNT(*) FROM word_learning"));
+    }
+
+    @Test
+    public void spellingCandidatesIncludeAllMasteredWordsInPriorityOrderAndIgnoreUnmastered() {
+        long cet4 = insertBook("spelling-cet4", "Spelling CET4");
+        long cet6 = insertBook("spelling-cet6", "Spelling CET6");
+        long empty = insertBook("spelling-empty", "Spelling Empty");
+
+        long w1 = insertWord(cet4, "one", 2);
+        long w2 = insertWord(cet4, "two", 4);
+        long w3 = insertWord(cet4, "three", 1);
+        long w4 = insertWord(cet4, "four", 0);
+        long w5 = insertWord(cet4, "five", 3);
+        long w6 = insertWord(cet4, "six", 5);
+        long w7 = insertWord(cet4, "seven", 0);
+        long other = insertWord(cet6, "other", 0);
+
+        insertLearning(w1, true, 5, 100L);
+        insertLearning(w2, true, 5, 200L);
+        insertLearning(w3, true, 5, 200L);
+        insertLearning(w4, true, 2, 500L);
+        insertLearning(w5, true, 0, 600L);
+        insertLearning(w6, false, 9, 700L);
+        insertLearning(w7, true, 5, null);
+        insertLearning(other, true, 8, 800L);
+
+        assertEquals(6, repository.countMasteredWords(cet4));
+        assertEquals(1, repository.countMasteredWords(cet6));
+        assertEquals(0, repository.countMasteredWords(empty));
+
+        List<WrongReviewCandidate> limited = repository.getSpellingCandidates(cet4, 3);
+        assertEquals(Arrays.asList(w3, w2, w1), ids(limited));
+
+        List<WrongReviewCandidate> all = repository.getSpellingCandidates(cet4, 10);
+        assertEquals(Arrays.asList(w3, w2, w1, w7, w4, w5), ids(all));
+        assertEquals(0, all.get(5).getWrongCount());
+        assertNull(all.get(3).getLastWrongAt());
+        assertTrue(all.stream().noneMatch(candidate -> candidate.getWord().getId() == w6));
+
+        List<WrongReviewCandidate> otherBook = repository.getSpellingCandidates(cet6, 5);
+        assertEquals(1, otherBook.size());
+        assertEquals(other, otherBook.get(0).getWord().getId());
     }
 
     private long insertBook(String code, String name) {
