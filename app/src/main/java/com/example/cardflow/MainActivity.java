@@ -1,16 +1,22 @@
 package com.example.cardflow;
 
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
@@ -30,9 +36,11 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,6 +51,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int PAGE_HOME = 0;
     private static final int PAGE_SETTINGS = 1;
     private static final int PAGE_SEARCH = 2;
+    private static final int PAGE_STATISTICS = 3;
 
     private final ExecutorService databaseExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -58,6 +67,7 @@ public class MainActivity extends AppCompatActivity {
     private View homeContainer;
     private View settingsContainer;
     private View searchContainer;
+    private View statisticsContainer;
     private BottomNavigationView bottomNavigation;
 
     private RadioGroup onboardingBookGroup;
@@ -89,6 +99,19 @@ public class MainActivity extends AppCompatActivity {
     private ListView searchResultsList;
     private WordSearchResultAdapter searchAdapter;
 
+    private TextView statisticsBookText;
+    private TextView statisticsStatusText;
+    private MaterialButton statisticsRetryButton;
+    private View statisticsContent;
+    private TextView statisticsMasteryText;
+    private TextView statisticsPercentText;
+    private TextView statisticsWrongText;
+    private TextView statisticsCompletedDaysText;
+    private TextView statisticsTodayCountText;
+    private TextView statisticsTodayStatusText;
+    private TextView statisticsStreakText;
+    private LinearLayout statisticsChartContainer;
+
     private List<WordBook> wordBooks = Collections.emptyList();
     private int currentPage = PAGE_NONE;
     private boolean updatingSettingsBookGroup;
@@ -100,6 +123,7 @@ public class MainActivity extends AppCompatActivity {
     private int goalChangeRequestId;
     private int searchRequestId;
     private String searchedBookCode;
+    private int statisticsRequestId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -130,6 +154,7 @@ public class MainActivity extends AppCompatActivity {
         setupOnboardingButton();
         setupHomeButtons();
         setupSearchListeners();
+        setupStatisticsListeners();
         setupSettingsListeners();
         setupBackNavigation();
         loadWordBooks();
@@ -143,6 +168,9 @@ public class MainActivity extends AppCompatActivity {
                 showMainPage(PAGE_HOME);
             } else {
                 refreshCurrentBookState();
+                if (currentPage == PAGE_STATISTICS) {
+                    refreshStatistics();
+                }
             }
         }
     }
@@ -154,6 +182,7 @@ public class MainActivity extends AppCompatActivity {
         progressRequestId++;
         goalChangeRequestId++;
         searchRequestId++;
+        statisticsRequestId++;
         databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -169,6 +198,7 @@ public class MainActivity extends AppCompatActivity {
         homeContainer = findViewById(R.id.home_container);
         settingsContainer = findViewById(R.id.settings_container);
         searchContainer = findViewById(R.id.search_container);
+        statisticsContainer = findViewById(R.id.statistics_container);
         bottomNavigation = findViewById(R.id.bottom_navigation);
 
         onboardingBookGroup = findViewById(R.id.onboarding_book_group);
@@ -200,6 +230,19 @@ public class MainActivity extends AppCompatActivity {
         searchResultsList = findViewById(R.id.search_results_list);
         searchAdapter = new WordSearchResultAdapter(this);
         searchResultsList.setAdapter(searchAdapter);
+
+        statisticsBookText = findViewById(R.id.statistics_book_text);
+        statisticsStatusText = findViewById(R.id.statistics_status_text);
+        statisticsRetryButton = findViewById(R.id.statistics_retry_button);
+        statisticsContent = findViewById(R.id.statistics_content);
+        statisticsMasteryText = findViewById(R.id.statistics_mastery_text);
+        statisticsPercentText = findViewById(R.id.statistics_percent_text);
+        statisticsWrongText = findViewById(R.id.statistics_wrong_text);
+        statisticsCompletedDaysText = findViewById(R.id.statistics_completed_days_text);
+        statisticsTodayCountText = findViewById(R.id.statistics_today_count_text);
+        statisticsTodayStatusText = findViewById(R.id.statistics_today_status_text);
+        statisticsStreakText = findViewById(R.id.statistics_streak_text);
+        statisticsChartContainer = findViewById(R.id.statistics_chart_container);
     }
 
     private void setupDailyGoalSpinners() {
@@ -261,12 +304,19 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void setupStatisticsListeners() {
+        statisticsRetryButton.setOnClickListener(view -> refreshStatistics());
+    }
+
     private int pageForMenuItem(int itemId) {
         if (itemId == R.id.nav_settings) {
             return PAGE_SETTINGS;
         }
         if (itemId == R.id.nav_search) {
             return PAGE_SEARCH;
+        }
+        if (itemId == R.id.nav_statistics) {
+            return PAGE_STATISTICS;
         }
         return PAGE_HOME;
     }
@@ -277,6 +327,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (page == PAGE_SEARCH) {
             return R.id.nav_search;
+        }
+        if (page == PAGE_STATISTICS) {
+            return R.id.nav_statistics;
         }
         return R.id.nav_home;
     }
@@ -392,6 +445,166 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void refreshStatistics() {
+        WordBook selected = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selected == null) {
+            return;
+        }
+        final int requestId = ++statisticsRequestId;
+        final String bookCode = selected.getCode();
+        final long bookId = selected.getId();
+        final int dailyGoal = appPreferences.getDailyGoal();
+        final LocalDate today = LocalDate.now();
+        statisticsBookText.setText(getString(R.string.statistics_book_format, selected.getName()));
+        showStatisticsLoading();
+        databaseExecutor.execute(() -> {
+            try {
+                LearningStatisticsSnapshot snapshot;
+                try (LearningStatisticsRepository repository =
+                             new LearningStatisticsRepository(getApplicationContext())) {
+                    snapshot = repository.getStatistics(bookId, today, dailyGoal);
+                }
+                mainHandler.post(() -> {
+                    if (!isCurrentStatisticsRequest(requestId, bookCode, dailyGoal)) {
+                        return;
+                    }
+                    if (!today.equals(LocalDate.now())) {
+                        refreshStatistics();
+                        return;
+                    }
+                    applyStatistics(snapshot);
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to read learning statistics", error);
+                mainHandler.post(() -> {
+                    if (isCurrentStatisticsRequest(requestId, bookCode, dailyGoal)) {
+                        showStatisticsFailure();
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean isCurrentStatisticsRequest(int requestId, String bookCode, int dailyGoal) {
+        return requestId == statisticsRequestId
+                && currentPage == PAGE_STATISTICS
+                && bookCode.equals(appPreferences.getSelectedBookCode())
+                && dailyGoal == appPreferences.getDailyGoal()
+                && !isFinishing()
+                && !isDestroyed();
+    }
+
+    private void showStatisticsLoading() {
+        statisticsStatusText.setText(R.string.statistics_loading);
+        statisticsStatusText.setVisibility(View.VISIBLE);
+        statisticsRetryButton.setVisibility(View.GONE);
+        statisticsContent.setVisibility(View.GONE);
+    }
+
+    private void showStatisticsFailure() {
+        statisticsStatusText.setText(R.string.statistics_load_failed);
+        statisticsStatusText.setVisibility(View.VISIBLE);
+        statisticsRetryButton.setVisibility(View.VISIBLE);
+        statisticsContent.setVisibility(View.GONE);
+    }
+
+    private void applyStatistics(LearningStatisticsSnapshot snapshot) {
+        BookLearningSummary summary = snapshot.getSummary();
+        TodayBookState today = snapshot.getTodayState();
+        statisticsMasteryText.setText(getString(
+                R.string.statistics_mastery_format,
+                summary.getMasteredCount(), summary.getTotalCount()));
+        statisticsPercentText.setText(getString(
+                R.string.statistics_percent_format,
+                StatisticsCalculator.completionPercent(
+                        summary.getMasteredCount(), summary.getTotalCount())));
+        statisticsWrongText.setText(getString(
+                R.string.statistics_wrong_format, snapshot.getTotalWrongCount()));
+        statisticsCompletedDaysText.setText(getString(
+                R.string.statistics_completed_days_format, snapshot.getCompletedDays()));
+        statisticsTodayCountText.setText(getString(
+                R.string.statistics_today_count_format, today.getLearnedCount()));
+        statisticsTodayStatusText.setText(today.isCompleted()
+                ? R.string.home_today_done : R.string.home_today_not_done);
+        statisticsStreakText.setText(getString(
+                R.string.home_streak_format, snapshot.getStreakDays()));
+        renderStatisticsChart(snapshot.getRecentDays());
+        statisticsStatusText.setVisibility(View.GONE);
+        statisticsRetryButton.setVisibility(View.GONE);
+        statisticsContent.setVisibility(View.VISIBLE);
+    }
+
+    private void renderStatisticsChart(List<DailyLearnedPoint> points) {
+        statisticsChartContainer.removeAllViews();
+        int maxBarHeight = dpToPx(120);
+        int barWidth = dpToPx(22);
+        int barAreaWidth = dpToPx(36);
+        int squareRadius = dpToPx(4);
+        int barColor = resolveThemeColor(android.R.attr.colorPrimary, Color.DKGRAY);
+        int scaleMaximum = StatisticsCalculator.barScaleMaximum(points);
+        DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("M/d", Locale.getDefault());
+
+        for (DailyLearnedPoint point : points) {
+            LinearLayout column = new LinearLayout(this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setGravity(Gravity.CENTER_HORIZONTAL);
+
+            TextView countText = new TextView(this);
+            countText.setText(String.valueOf(point.getLearnedCount()));
+            countText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            countText.setGravity(Gravity.CENTER);
+            column.addView(countText, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            FrameLayout barArea = new FrameLayout(this);
+            LinearLayout.LayoutParams areaParams = new LinearLayout.LayoutParams(
+                    barAreaWidth, maxBarHeight);
+            areaParams.topMargin = dpToPx(4);
+            column.addView(barArea, areaParams);
+
+            View bar = new View(this);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(barColor);
+            shape.setCornerRadius(squareRadius);
+            bar.setBackground(shape);
+            int height = StatisticsCalculator.barHeight(
+                    point.getLearnedCount(), scaleMaximum, maxBarHeight);
+            FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                    barWidth, height, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            barArea.addView(bar, barParams);
+
+            TextView dateText = new TextView(this);
+            dateText.setText(point.getDate().format(dateFormatter));
+            dateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            dateText.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            dateParams.topMargin = dpToPx(4);
+            column.addView(dateText, dateParams);
+
+            LinearLayout.LayoutParams columnParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            statisticsChartContainer.addView(column, columnParams);
+        }
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    private int resolveThemeColor(int attribute, int fallback) {
+        TypedValue value = new TypedValue();
+        if (!getTheme().resolveAttribute(attribute, value, true)) {
+            return fallback;
+        }
+        if (value.resourceId != 0) {
+            return getColor(value.resourceId);
+        }
+        return value.data;
+    }
+
     private void setupSettingsListeners() {
         settingsBookGroup.setOnCheckedChangeListener((group, checkedId) -> {
             if (updatingSettingsBookGroup) {
@@ -431,7 +644,9 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (currentPage == PAGE_SETTINGS || currentPage == PAGE_SEARCH) {
+                if (currentPage == PAGE_SETTINGS
+                        || currentPage == PAGE_SEARCH
+                        || currentPage == PAGE_STATISTICS) {
                     showMainPage(PAGE_HOME);
                     return;
                 }
@@ -519,6 +734,7 @@ public class MainActivity extends AppCompatActivity {
         homeContainer.setVisibility(View.GONE);
         settingsContainer.setVisibility(View.GONE);
         searchContainer.setVisibility(View.GONE);
+        statisticsContainer.setVisibility(View.GONE);
         currentPage = PAGE_NONE;
 
         String selectedCode = appPreferences.getSelectedBookCode();
@@ -550,6 +766,7 @@ public class MainActivity extends AppCompatActivity {
         homeContainer.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
         settingsContainer.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         searchContainer.setVisibility(page == PAGE_SEARCH ? View.VISIBLE : View.GONE);
+        statisticsContainer.setVisibility(page == PAGE_STATISTICS ? View.VISIBLE : View.GONE);
 
         int selectedItemId = menuItemForPage(page);
         if (bottomNavigation.getSelectedItemId() != selectedItemId) {
@@ -567,6 +784,11 @@ public class MainActivity extends AppCompatActivity {
         }
         if (page == PAGE_SEARCH) {
             syncSearchPageForSelectedBook(selectedBook);
+        }
+        if (page == PAGE_STATISTICS) {
+            refreshStatistics();
+        } else {
+            statisticsRequestId++;
         }
         refreshCurrentBookState();
     }
@@ -861,6 +1083,9 @@ public class MainActivity extends AppCompatActivity {
         currentWordbookText.setText(book.getName());
         if (searchBookText != null) {
             searchBookText.setText(getString(R.string.search_book_format, book.getName()));
+        }
+        if (statisticsBookText != null) {
+            statisticsBookText.setText(getString(R.string.statistics_book_format, book.getName()));
         }
     }
 

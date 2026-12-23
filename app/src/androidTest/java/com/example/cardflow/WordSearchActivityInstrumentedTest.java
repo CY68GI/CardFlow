@@ -73,12 +73,13 @@ public class WordSearchActivityInstrumentedTest {
         waitFor("home page should become visible", () ->
                 home.getVisibility() == View.VISIBLE
                         && navigation.getVisibility() == View.VISIBLE
-                        && navigation.getMenu().size() == 3);
+                        && navigation.getMenu().size() == 4);
 
         instrumentation.runOnMainSync(() -> {
             assertEquals(R.id.nav_home, navigation.getMenu().getItem(0).getItemId());
             assertEquals(R.id.nav_search, navigation.getMenu().getItem(1).getItemId());
-            assertEquals(R.id.nav_settings, navigation.getMenu().getItem(2).getItemId());
+            assertEquals(R.id.nav_statistics, navigation.getMenu().getItem(2).getItemId());
+            assertEquals(R.id.nav_settings, navigation.getMenu().getItem(3).getItemId());
             assertEquals(R.id.nav_home, navigation.getSelectedItemId());
             assertEquals(View.VISIBLE, home.getVisibility());
             assertEquals(View.GONE, search.getVisibility());
@@ -117,7 +118,7 @@ public class WordSearchActivityInstrumentedTest {
         seedSearchResultData();
         activity = launchMainActivity();
         final BottomNavigationView navigation = activity.findViewById(R.id.bottom_navigation);
-        waitFor("home page should load", () -> navigation.getMenu().size() == 3
+        waitFor("home page should load", () -> navigation.getMenu().size() == 4
                 && activity.findViewById(R.id.home_container).getVisibility() == View.VISIBLE);
         instrumentation.runOnMainSync(() -> navigation.setSelectedItemId(R.id.nav_search));
         instrumentation.waitForIdleSync();

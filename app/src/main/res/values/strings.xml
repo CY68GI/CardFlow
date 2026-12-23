@@ -9,6 +9,7 @@
     <string name="wordbook_option_format">%1$s（%2$d 词）</string>
     <string name="nav_home">首页</string>
     <string name="nav_search">搜索</string>
+    <string name="nav_statistics">统计</string>
     <string name="nav_settings">设置</string>
     <string name="onboarding_heading">先完成学习设置</string>
     <string name="onboarding_description">选择要背的词书和每日单词数量，之后可在设置中随时修改。</string>
@@ -70,4 +71,17 @@
     <string name="search_failed">搜索失败，请重试。</string>
     <string name="search_status_mastered">已掌握</string>
     <string name="search_status_unlearned">未学习</string>
+    <string name="statistics_title">学习统计</string>
+    <string name="statistics_book_format">当前词书：%1$s</string>
+    <string name="statistics_loading">正在读取学习统计…</string>
+    <string name="statistics_load_failed">统计读取失败，请重试。</string>
+    <string name="statistics_retry">重试</string>
+    <string name="statistics_overview_title">学习概览</string>
+    <string name="statistics_mastery_format">已掌握 %1$d / %2$d</string>
+    <string name="statistics_percent_format">完成 %1$d%%</string>
+    <string name="statistics_wrong_format">累计答错 %1$d 次</string>
+    <string name="statistics_completed_days_format">累计完成 %1$d 天</string>
+    <string name="statistics_today_title">今日与连续学习</string>
+    <string name="statistics_today_count_format">今日已学 %1$d 词</string>
+    <string name="statistics_trend_title">近 7 天学习趋势</string>
 </resources>
