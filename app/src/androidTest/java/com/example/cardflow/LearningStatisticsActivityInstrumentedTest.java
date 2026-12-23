@@ -86,13 +86,14 @@ public class LearningStatisticsActivityInstrumentedTest {
         final TextView status = activity.findViewById(R.id.statistics_status_text);
         final LinearLayout chart = activity.findViewById(R.id.statistics_chart_container);
         waitFor("home page with four tab entries", () -> home.getVisibility() == View.VISIBLE
-                && navigation.getMenu().size() == 4);
+                && navigation.getMenu().size() == 5);
 
         instrumentation.runOnMainSync(() -> {
             assertEquals(R.id.nav_home, navigation.getMenu().getItem(0).getItemId());
             assertEquals(R.id.nav_search, navigation.getMenu().getItem(1).getItemId());
             assertEquals(R.id.nav_statistics, navigation.getMenu().getItem(2).getItemId());
-            assertEquals(R.id.nav_settings, navigation.getMenu().getItem(3).getItemId());
+            assertEquals(R.id.nav_practice, navigation.getMenu().getItem(3).getItemId());
+            assertEquals(R.id.nav_settings, navigation.getMenu().getItem(4).getItemId());
             assertEquals(R.id.nav_home, navigation.getSelectedItemId());
             navigation.setSelectedItemId(R.id.nav_statistics);
         });

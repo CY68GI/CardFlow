@@ -52,6 +52,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int PAGE_SETTINGS = 1;
     private static final int PAGE_SEARCH = 2;
     private static final int PAGE_STATISTICS = 3;
+    private static final int PAGE_PRACTICE = 4;
 
     private final ExecutorService databaseExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -68,6 +69,7 @@ public class MainActivity extends AppCompatActivity {
     private View settingsContainer;
     private View searchContainer;
     private View statisticsContainer;
+    private View practiceContainer;
     private BottomNavigationView bottomNavigation;
 
     private RadioGroup onboardingBookGroup;
@@ -112,6 +114,11 @@ public class MainActivity extends AppCompatActivity {
     private TextView statisticsStreakText;
     private LinearLayout statisticsChartContainer;
 
+    private TextView practiceBookText;
+    private TextView practiceWrongCountText;
+    private MaterialButton practiceWrongStartButton;
+    private MaterialButton practiceRetryButton;
+
     private List<WordBook> wordBooks = Collections.emptyList();
     private int currentPage = PAGE_NONE;
     private boolean updatingSettingsBookGroup;
@@ -124,6 +131,7 @@ public class MainActivity extends AppCompatActivity {
     private int searchRequestId;
     private String searchedBookCode;
     private int statisticsRequestId;
+    private int practiceRequestId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,6 +163,7 @@ public class MainActivity extends AppCompatActivity {
         setupHomeButtons();
         setupSearchListeners();
         setupStatisticsListeners();
+        setupPracticeListeners();
         setupSettingsListeners();
         setupBackNavigation();
         loadWordBooks();
@@ -171,6 +180,9 @@ public class MainActivity extends AppCompatActivity {
                 if (currentPage == PAGE_STATISTICS) {
                     refreshStatistics();
                 }
+                if (currentPage == PAGE_PRACTICE) {
+                    refreshPracticeCandidates();
+                }
             }
         }
     }
@@ -183,6 +195,7 @@ public class MainActivity extends AppCompatActivity {
         goalChangeRequestId++;
         searchRequestId++;
         statisticsRequestId++;
+        practiceRequestId++;
         databaseExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -199,6 +212,7 @@ public class MainActivity extends AppCompatActivity {
         settingsContainer = findViewById(R.id.settings_container);
         searchContainer = findViewById(R.id.search_container);
         statisticsContainer = findViewById(R.id.statistics_container);
+        practiceContainer = findViewById(R.id.practice_container);
         bottomNavigation = findViewById(R.id.bottom_navigation);
 
         onboardingBookGroup = findViewById(R.id.onboarding_book_group);
@@ -243,6 +257,11 @@ public class MainActivity extends AppCompatActivity {
         statisticsTodayStatusText = findViewById(R.id.statistics_today_status_text);
         statisticsStreakText = findViewById(R.id.statistics_streak_text);
         statisticsChartContainer = findViewById(R.id.statistics_chart_container);
+
+        practiceBookText = findViewById(R.id.practice_book_text);
+        practiceWrongCountText = findViewById(R.id.practice_wrong_count_text);
+        practiceWrongStartButton = findViewById(R.id.practice_wrong_start_button);
+        practiceRetryButton = findViewById(R.id.practice_retry_button);
     }
 
     private void setupDailyGoalSpinners() {
@@ -308,6 +327,11 @@ public class MainActivity extends AppCompatActivity {
         statisticsRetryButton.setOnClickListener(view -> refreshStatistics());
     }
 
+    private void setupPracticeListeners() {
+        practiceWrongStartButton.setOnClickListener(view -> openWrongReview());
+        practiceRetryButton.setOnClickListener(view -> refreshPracticeCandidates());
+    }
+
     private int pageForMenuItem(int itemId) {
         if (itemId == R.id.nav_settings) {
             return PAGE_SETTINGS;
@@ -317,6 +341,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (itemId == R.id.nav_statistics) {
             return PAGE_STATISTICS;
+        }
+        if (itemId == R.id.nav_practice) {
+            return PAGE_PRACTICE;
         }
         return PAGE_HOME;
     }
@@ -330,6 +357,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (page == PAGE_STATISTICS) {
             return R.id.nav_statistics;
+        }
+        if (page == PAGE_PRACTICE) {
+            return R.id.nav_practice;
         }
         return R.id.nav_home;
     }
@@ -605,6 +635,77 @@ public class MainActivity extends AppCompatActivity {
         return value.data;
     }
 
+    private void refreshPracticeCandidates() {
+        WordBook selected = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selected == null) {
+            return;
+        }
+        final int requestId = ++practiceRequestId;
+        final String bookCode = selected.getCode();
+        final long bookId = selected.getId();
+        practiceBookText.setText(getString(R.string.practice_book_format, selected.getName()));
+        practiceWrongCountText.setText(R.string.practice_wrong_loading);
+        practiceWrongStartButton.setEnabled(false);
+        practiceRetryButton.setVisibility(View.GONE);
+        databaseExecutor.execute(() -> {
+            try {
+                int candidateCount;
+                try (PracticeRepository repository =
+                             new PracticeRepository(getApplicationContext())) {
+                    candidateCount = repository.countWrongReviewCandidates(bookId);
+                }
+                mainHandler.post(() -> {
+                    if (isCurrentPracticeRequest(requestId, bookCode)) {
+                        applyPracticeCandidateCount(candidateCount);
+                    }
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "Unable to read wrong review candidate count", error);
+                mainHandler.post(() -> {
+                    if (isCurrentPracticeRequest(requestId, bookCode)) {
+                        showPracticeFailure();
+                    }
+                });
+            }
+        });
+    }
+
+    private void applyPracticeCandidateCount(int candidateCount) {
+        practiceRetryButton.setVisibility(View.GONE);
+        if (candidateCount > 0) {
+            practiceWrongCountText.setText(getString(
+                    R.string.practice_wrong_count_format, candidateCount));
+            practiceWrongStartButton.setEnabled(true);
+        } else {
+            practiceWrongCountText.setText(R.string.practice_wrong_empty);
+            practiceWrongStartButton.setEnabled(false);
+        }
+    }
+
+    private void showPracticeFailure() {
+        practiceWrongCountText.setText(R.string.practice_wrong_load_failed);
+        practiceWrongStartButton.setEnabled(false);
+        practiceRetryButton.setVisibility(View.VISIBLE);
+    }
+
+    private boolean isCurrentPracticeRequest(int requestId, String bookCode) {
+        return requestId == practiceRequestId
+                && currentPage == PAGE_PRACTICE
+                && bookCode.equals(appPreferences.getSelectedBookCode())
+                && !isFinishing()
+                && !isDestroyed();
+    }
+
+    private void openWrongReview() {
+        WordBook selected = findBookByCode(appPreferences.getSelectedBookCode());
+        if (selected == null) {
+            return;
+        }
+        Intent intent = new Intent(this, WrongReviewActivity.class);
+        intent.putExtra(WrongReviewActivity.EXTRA_BOOK_ID, selected.getId());
+        startActivity(intent);
+    }
+
     private void setupSettingsListeners() {
         settingsBookGroup.setOnCheckedChangeListener((group, checkedId) -> {
             if (updatingSettingsBookGroup) {
@@ -646,7 +747,8 @@ public class MainActivity extends AppCompatActivity {
             public void handleOnBackPressed() {
                 if (currentPage == PAGE_SETTINGS
                         || currentPage == PAGE_SEARCH
-                        || currentPage == PAGE_STATISTICS) {
+                        || currentPage == PAGE_STATISTICS
+                        || currentPage == PAGE_PRACTICE) {
                     showMainPage(PAGE_HOME);
                     return;
                 }
@@ -735,6 +837,7 @@ public class MainActivity extends AppCompatActivity {
         settingsContainer.setVisibility(View.GONE);
         searchContainer.setVisibility(View.GONE);
         statisticsContainer.setVisibility(View.GONE);
+        practiceContainer.setVisibility(View.GONE);
         currentPage = PAGE_NONE;
 
         String selectedCode = appPreferences.getSelectedBookCode();
@@ -767,6 +870,7 @@ public class MainActivity extends AppCompatActivity {
         settingsContainer.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         searchContainer.setVisibility(page == PAGE_SEARCH ? View.VISIBLE : View.GONE);
         statisticsContainer.setVisibility(page == PAGE_STATISTICS ? View.VISIBLE : View.GONE);
+        practiceContainer.setVisibility(page == PAGE_PRACTICE ? View.VISIBLE : View.GONE);
 
         int selectedItemId = menuItemForPage(page);
         if (bottomNavigation.getSelectedItemId() != selectedItemId) {
@@ -789,6 +893,11 @@ public class MainActivity extends AppCompatActivity {
             refreshStatistics();
         } else {
             statisticsRequestId++;
+        }
+        if (page == PAGE_PRACTICE) {
+            refreshPracticeCandidates();
+        } else {
+            practiceRequestId++;
         }
         refreshCurrentBookState();
     }
@@ -1086,6 +1195,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (statisticsBookText != null) {
             statisticsBookText.setText(getString(R.string.statistics_book_format, book.getName()));
+        }
+        if (practiceBookText != null) {
+            practiceBookText.setText(getString(R.string.practice_book_format, book.getName()));
         }
     }
 

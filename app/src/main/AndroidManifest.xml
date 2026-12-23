@@ -32,6 +32,10 @@
         <activity
             android:name=".ReviewActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".WrongReviewActivity"
+            android:exported="false" />
     </application>
 
 </manifest>
