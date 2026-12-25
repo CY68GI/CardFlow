@@ -1,11 +1,12 @@
 # CardFlow / 词川
 
-CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，应用内展示中文名“词川”。项目用于期末小组作业，当前版本为 **`1.1.0`（versionCode `3`）**，支持 Android 11（API 30）及以上设备，已经形成可完整演示的背词闭环：
+CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，应用内展示中文名“词川”。项目用于期末小组作业，当前版本为 **`1.2.0`（versionCode `4`）**，支持 Android 11（API 30）及以上设备，已经形成可完整演示的背词闭环：
 
 **选择词书和每日数量 → 掌握式学习 → 答错重排直到确认知道 → 完成清单 → 每日看板与连续天数 → 已背单词复习。**
 
 ## 当前功能
 
+- 定制“川流词卡”启动器图标：川蓝背景、潮青后卡、纸白前卡和三条蓝色流线；自适应彩色图标、独立单色主题图标与五档密度传统图标保持一致。
 - 内置两本离线词书：
   - CET4：4540 个有效词条
   - CET6：2271 个有效词条
@@ -89,7 +90,7 @@ CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，�
 - 语言：Java（源码/目标兼容级别 11）+ XML
 - 应用名称：`CardFlow`，应用内中文名：`词川`
 - 包名：`com.example.cardflow`
-- 应用版本：`1.1.0`（`versionCode 3`）
+- 应用版本：`1.2.0`（`versionCode 4`）
 - 构建：Gradle Wrapper 9.6.0，Android Gradle Plugin 9.4.1
 - Gradle Daemon JVM：25（见 `gradle/gradle-daemon-jvm.properties`）
 - Android SDK：compileSdk / targetSdk 37，minSdk 30
@@ -157,13 +158,13 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 
 ### 发布 APK（Android 11 真机）
 
-面向真机演示的签名 Release APK 通过 [GitHub Releases](https://github.com/CY68GI/CardFlow/releases) 与 [Gitee Releases](https://gitee.com/CY68EWZRY/CardFlow/releases) 发布，文件名为 `CardFlow-v1.1.0.apk`。本项目为课程演示使用调试证书签名，可直接安装但不适合上架应用商店；手机需为 Android 11（API 30）及以上。
+面向真机演示的签名 Release APK 通过 [GitHub Releases](https://github.com/CY68GI/CardFlow/releases) 与 [Gitee Releases](https://gitee.com/CY68EWZRY/CardFlow/releases) 发布，文件名为 `CardFlow-v1.2.0.apk`。本项目为课程演示使用调试证书签名，可直接安装但不适合上架应用商店；手机需为 Android 11（API 30）及以上。
 
 下载到电脑后可通过 ADB 安装到已连接的 ARM 真机：
 
 ```powershell
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-& $adb install -r .\CardFlow-v1.1.0.apk
+& $adb install -r .\CardFlow-v1.2.0.apk
 ```
 
 ## 数据库 v4 与迁移
