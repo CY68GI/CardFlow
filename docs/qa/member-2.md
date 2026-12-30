@@ -1,119 +1,230 @@
 # 成员2答疑：离线词书与首次引导
 
-> 对应答辩稿：[docs/答辩稿.md](../答辩稿.md) · 全员公共题：[common.md](common.md)
+> 对应答辩稿：[docs/答辩稿.md](../答辩稿.md) · 全员公共答疑：[common.md](common.md)
 > 适用版本：CardFlow v1.3.0（versionCode 5）
-> 回答格式：一句话回答 → 代码实现 → 边界与异常 → 验证证据
 
-## 负责范围
+## 负责功能概述
 
-首次词库准备、内置 CET4／CET6 导入 SQLite、词书与每日数量选择、引导偏好首次保存。
+- **负责功能：** 内置 CET4／CET6 离线词书打包、SQLite 建库与词书导入、首次引导中的词书和每日数量选择、首次偏好保存。
+- **功能作用：** 保证新安装应用无需联网就有完整词书，并在开始学习前确定当前词书、每日目标和首次引导完成状态。
+- **主要负责文件：** `CardFlowDatabaseHelper.java`、`assets/wordbooks/cet4.json`、`cet6.json`、`DailyGoalOptions.java`、`AppPreferences.java`、`MainActivity.java`。
+- **核心类与方法：** `CardFlowDatabaseHelper.onCreate()`、`createWordbookSchema()`、`createLearningSchema()`、`seedWordBooks()`、`readAssetJson()`；`AppPreferences.completeOnboarding()`；`DailyGoalOptions.values()`；`MainActivity.loadWordBooks()`、`confirmOnboarding()`。
+- **共享边界：** `MainActivity` 的引导方法归本成员，首页与设置监听归成员4；`CardFlowDatabaseHelper` 的正式学习表读写由成员3等按模块使用，本成员负责新库初始化和词书导入。
 
-**主要代码：** `CardFlowDatabaseHelper`、`assets/wordbooks/cet4.json`／`cet6.json`、`DailyGoalOptions`、`AppPreferences`、`MainActivity` 的 `loadWordBooks()`／`onWordBooksLoaded()`／`hasBothBooks()`／`showOnboarding()`／`confirmOnboarding()`。
+## 功能实现答疑
 
-## 问答
+### Q1. 内置 CET4／CET6 词书怎样打包和读取？用了哪些方法？
 
-### Q1. 你负责什么？
+**功能目标：** 让应用首次启动不联网即可获得两本完整离线词书。
 
-**一句话回答：** 我负责首次启动时的离线词书准备，以及让用户选择词书和每日数量、确认后保存偏好的首次引导。
-**代码实现：** 没有词书就没有可学习的词；没有引导就无法确定当前词书和每日目标。这两部分合起来是应用第一次可用之前的准备阶段。
-**验证证据：** `CardFlowDatabaseHelper`、`DailyGoalOptions`、`AppPreferences` 和 `MainActivity` 引导方法。
-**边界与异常：** 词书是内置只读资源，首次准备归本模块；后续在设置中改词书和目标由成员4负责。
+**实现步骤：**
+1. 将预处理后的 JSON 放在 `app/src/main/assets/wordbooks/cet4.json` 与 `cet6.json`，分别包含 4540、2271 条有效词条。
+2. `CardFlowDatabaseHelper` 用 `WORD_BOOK_ASSETS` 保存资源路径，`seedWordBooks()` 按顺序遍历。
+3. `readAssetJson(assetPath)` 通过 `appContext.getAssets().open()` 读取字节流，再解析为 `JSONObject`／`JSONArray`。
 
-### Q2. 你具体写了哪里？
+**关键方法：**
+- `CardFlowDatabaseHelper.readAssetJson()`：读取并解析 asset JSON。
+- `CardFlowDatabaseHelper.seedWordBooks()`：遍历 `WORD_BOOK_ASSETS` 写入数据库。
+- `CardFlowDatabaseHelper.requireString()`／`normalizeHeadword()`：校验字段并生成规范化词头。
 
-**一句话回答：** 我主要写了 `seedWordBooks()` 的词书导入、每日目标与偏好的读写，以及 `MainActivity` 中加载词书和确认引导的方法。
-**代码实现：** `CardFlowDatabaseHelper` 负责把 JSON 写入表；`DailyGoalOptions` 定义固定目标；`AppPreferences.completeOnboarding()` 一次保存词书、目标和完成标记；`onWordBooksLoaded()` 根据完成标记分流。
-**验证证据：** 第 6 章“数据库表与活动轮索引”证据卡和 `AppPreferencesTest`。
-**边界与异常：** 引导页只写偏好，不写掌握、学习轮或每日统计；正式学习由成员3、4继续处理。
+**边界与异常：** 词书是只读内置资源，不支持用户导入或在线下载；空词书、空单词或 JSON 解析失败会抛异常，不能带着空数据继续。
 
-### Q3. 怎么证明有效？
+**验证证据：** 断网清空数据后首次启动，词库准备完成后引导页显示 CET4 4540、CET6 2271；`freshDatabaseUsesVersionFourSchemaWithoutLegacyTables` 验证资源已写入表。
 
-**一句话回答：** 新安装时能看到两本词书和正确数量，不确认退出会再次进入引导，确认后偏好保存且重开直接进首页。
-**代码实现：** 代码层由 `AppPreferencesTest` 验证偏好解析与默认值，新库仪器测试验证 v4 结构；界面层通过全新数据实际启动和退出重开验证。
-**验证证据：** 首次启动演示、`AppPreferencesTest`、`freshDatabaseUsesVersionFourSchemaWithoutLegacyTables`。
-**边界与异常：** 自动化覆盖偏好与建库结构；不同设备的首次建库耗时仍需真机或模拟器实测。
+### Q2. 新安装时六张业务表怎样创建？用了哪些方法？
 
-### Q4. CET4、CET6 的词从哪里来，为什么第一次打开不用联网？
+**功能目标：** 新库一次建立 v4 需要的词书表、学习表和每日统计表。
 
-**一句话回答：** 词书是随 APK 放在 `assets/wordbooks` 里的规范化 JSON，首次启动只在本机导入，所以不需要网络。
-**代码实现：** `cet4.json` 有 4540 个有效词条，`cet6.json` 有 2271 个；`CardFlowDatabaseHelper` 读取 JSON 后写入 `word_books` 和 `words`，之后选词、搜索和统计都查本地 SQLite。
-**验证证据：** 两个资源文件与 `seedWordBooks()`；主界面词书标签直接使用查询到的词数。
-**边界与异常：** 当前词书是内置版本，不能在线更新或由用户额外导入。
+**实现步骤：**
+1. `CardFlowDatabaseHelper.onCreate(SQLiteDatabase)` 是首次打开不存在数据库时的入口。
+2. 先调用 `createWordbookSchema(db)` 创建 `word_books`、`words` 及索引，再调用 `createLearningSchema(db)` 创建 `word_learning`、`learning_rounds`、`learning_round_items`、`daily_book_stats`。
+3. `onConfigure()` 开启 `setForeignKeyConstraintsEnabled(true)`，`onUpgrade()` 处理旧版本到 v4 的结构升级与旧表清理。
 
-### Q5. 第一次启动具体怎样导入，为什么不会重复导入？
+**关键方法：**
+- `CardFlowDatabaseHelper.onCreate()`：新库建表总入口。
+- `createWordbookSchema()`／`createLearningSchema()`：六张业务表与唯一索引。
+- `onConfigure()`／`onUpgrade()`：外键和旧版本迁移。
 
-**一句话回答：** `onCreate()` 只在数据库第一次创建时调用 `seedWordBooks()`，它在事务里写入两本词书和词条；之后打开数据库不会再次执行建库导入。
-**代码实现：** `seedWordBooks()` 遍历 `WORD_BOOK_ASSETS`，先插入词书行取得 `bookId`，再逐条插入该书的 `words`；`word_books.code` 唯一、`words(book_id, normalized_word)` 唯一，也在数据层避免重复词。
-**验证证据：** `CardFlowDatabaseHelper.seedWordBooks()`、表唯一约束和五档启动实测。
-**边界与异常：** 如果以后升级内置词书内容，需要另写版本迁移策略，不能靠每次启动重跑。
+**边界与异常：** 新库和升级库走不同路径；`CREATE TABLE IF NOT EXISTS` 与旧版清理逻辑避免旧表残留，数据库版本固定为 4。
 
-### Q6. 如果删掉导入事务会怎样？为什么说失败不会留下半套数据？
+**验证证据：** `LearningRepositoryInstrumentedTest.freshDatabaseUsesVersionFourSchemaWithoutLegacyTables` 验证六张表存在且旧表不存在；`CardFlowDatabaseHelper` 的建表 SQL 包含 `idx_one_active_round_per_book`。
 
-**一句话回答：** 没有事务时，第二本词书写到一半失败会留下第一本或不完整词条；有事务时任何插入异常都会整体回滚。
-**代码实现：** `seedWordBooks()` 在 `beginTransaction()` 后导入两本书，全部完成后才 `setTransactionSuccessful()`，`finally` 结束事务；上层捕获异常后进入错误页，不显示引导或主界面。
-**验证证据：** `CardFlowDatabaseHelper.seedWordBooks()` 的事务结构和 `MainActivity.showError()`。
-**边界与异常：** 这是对导入过程异常的保护，不代表应用对人为篡改已安装数据库提供额外加密校验。
+### Q3. `seedWordBooks()` 怎样用事务导入两本词书并防止半套数据？
 
-### Q7. 为什么每日数量用固定列表，不用输入框？
+**功能目标：** 两本词书和全部词条要么全部写入，要么全部回滚。
 
-**一句话回答：** 固定列表能限制合法范围，让选词数量、预计天数和统计口径都可预测，也避免空值、负数或过大输入。
-**代码实现：** 列表为 5、10、20、30、40、50、60、70、80、90、100，共十一档；`DailyGoalOptions.isValid()`、Spinner 和 `AppPreferences.setDailyGoal()` 都围绕同一列表校验。
-**验证证据：** `DailyGoalOptions.VALUES`、引导页 Spinner 和 `AppPreferencesTest`。
-**边界与异常：** 当前不支持用户输入任意整数目标。
+**实现步骤：**
+1. `onCreate()` 在 `shouldSeedBuiltInWordBooks` 为真时调用 `seedWordBooks(db)`。
+2. `seedWordBooks()` 先 `db.beginTransaction()`，遍历两本 JSON；每本书先 `insertOrThrow()` 写 `word_books`，再循环 `words` 写 `words`。
+3. 所有词条写入成功后才 `db.setTransactionSuccessful()`，`finally` 统一 `db.endTransaction()`；捕获 `IOException|JSONException|RuntimeException` 后包装成 `IllegalStateException`。
 
-### Q8. 用户没点“确认并开始”就退出，为什么重开仍是引导？
+**关键方法：**
+- `seedWordBooks(SQLiteDatabase)`：事务入口与两本书循环。
+- `readAssetJson()`：读取单个词书 JSON。
+- `insertOrThrow()`／`setTransactionSuccessful()`／`endTransaction()`：写入与提交／回滚。
 
-**一句话回答：** 只有 `completeOnboarding()` 会把 `onboarding_completed` 写成 `true`；单纯移动单选按钮或 Spinner 不会保存为已完成。
-**代码实现：** 偏好默认 CET4、10、未完成；重开时 `onWordBooksLoaded()` 读到 `isOnboardingCompleted()==false` 就调用 `showOnboarding()`，并重新显示默认或已有合法偏好。
-**验证证据：** `AppPreferences.completeOnboarding()` 与 `MainActivity.onWordBooksLoaded()`。
-**边界与异常：** 已完成引导的用户以后再改词书和目标走设置页，不再回到首次引导。
+**边界与异常：** 词书 `words.length()==0`、词头为空或插入异常都会跳过成功标记并回滚；`MainActivity` 捕获准备异常后显示错误，不进入不完整学习界面。
 
-### Q9. 应用怎么判断内置词书是否完整？如果缺一本会怎样？
+**验证证据：** 代码事务路径位于 `CardFlowDatabaseHelper.seedWordBooks()`；清空数据首启模拟器验证两本书齐全后进入引导；`freshDatabaseUsesVersionFourSchemaWithoutLegacyTables` 验证表结构。
 
-**一句话回答：** 导入后查询 `word_books` 及每本词数，`hasBothBooks()` 必须同时找到 CET4 和 CET6；缺任何一本就显示错误而不进入引导或首页。
-**代码实现：** `onWordBooksLoaded()` 先检查两本书是否存在，再用查询出的词数更新 CET4／CET6 选项标签；准备或读取抛错时 `showError()` 显示失败提示，避免用户进入空词书。
-**验证证据：** `getWordBooks()` 的 `COUNT(words)` 查询、`hasBothBooks()`、`showError()`。
-**边界与异常：** 完整性判断针对词书是否存在及可用词数，不是对每个词条做外部字典正确性校对。
+### Q4. 首次启动怎样加载词书并分流 loading／error／引导／主界面？用了哪些方法？
 
----
+**功能目标：** 在后台准备数据库，并根据词书准备结果和引导偏好决定首个页面。
 
-<a id="member-3"></a>
-### Q10. `seedWordBooks()` 怎样保证 CET4/CET6 不会只写进去一半？
+**实现步骤：**
+1. `MainActivity.onCreate()` 调用 `loadWordBooks()`，先 `showPreparing()` 显示“正在准备词库…”。
+2. `databaseExecutor` 中创建 `CardFlowDatabaseHelper` 并调用 `getWordBooks()`，结果通过 `mainHandler.post()` 回到主线程，且检查 `loadRequestId`、`isFinishing()`、`isDestroyed()`。
+3. `onWordBooksLoaded()` 先调用 `hasBothBooks()`；不齐走 `showError()`，齐全则设置词书选项并读取 `AppPreferences.isOnboardingCompleted()`，决定 `showOnboarding()` 或 `showMainPage(PAGE_HOME)`。
 
-**一句话回答：** 它在同一个 SQLite 事务里遍历两本内置 JSON，全部词书和词条插入成功才 `setTransactionSuccessful()`，任何空词书、空单词或运行时异常都会使事务在 `finally` 的 `endTransaction()` 时回滚。
+**关键方法：**
+- `MainActivity.loadWordBooks()`：后台打开数据库并查询词书。
+- `onWordBooksLoaded()`：准备完成后的分流。
+- `showPreparing()`／`showError()`／`showOnboarding()`／`showMainPage()`：四种界面状态。
 
-**代码实现：**
-- `CardFlowDatabaseHelper.onCreate()` 先调用 `createWordbookSchema()`、`createLearningSchema()`，在 `shouldSeedBuiltInWordBooks` 为真时调用 `seedWordBooks(db)`。
-- `seedWordBooks()` 中 `db.beginTransaction()` 后遍历 `WORD_BOOK_ASSETS`，读取 `assets/wordbooks/cet4.json`、`cet6.json`；`words.length()==0` 抛 `JSONException`，空 `normalizedWord` 也抛异常，词书和词条都用 `insertOrThrow()`。
-- 全部记录完成后 `db.setTransactionSuccessful()`；捕获到 `IOException | JSONException | RuntimeException` 时包装成 `IllegalStateException("Failed to prepare built-in wordbooks", error)`，没有成功标记的事务自动回滚。
+**边界与异常：** 数据库异常在主线程调用 `showError()`；Activity 已销毁或请求号过期时忽略旧回调，避免后台线程直接改 UI。
 
-**边界与异常：** `onCreate()` 是 SQLiteOpenHelper 首次建库路径，正常只走一次；若建库失败，`MainActivity.loadWordBooks()` 捕获异常显示错误，不进入不完整学习界面。
+**验证证据：** 清空数据首次启动看到 loading 后进入引导；异常路径由 `MainActivity` 的 try/catch 与 `showError()` 控制；正常路径由 Pixel 8 模拟器逐页验证。
 
-**验证证据：** `CardFlowDatabaseHelper.seedWordBooks()` 的 `beginTransaction/setTransactionSuccessful/endTransaction` 路径；`LearningRepositoryInstrumentedTest.freshDatabaseUsesVersionFourSchemaWithoutLegacyTables` 验证新库 v4 和六张业务表；模拟器清数据首启验证两本词书齐全后进入引导。
+### Q5. 应用怎样判断两本词书是否齐全？缺一本会怎样？
 
-### Q11. `AppPreferences` 如何防止非法的词书代码、每日目标或错误类型破坏设置？
+**功能目标：** 只有 CET4 和 CET6 都存在时才允许进入引导或主界面。
 
-**一句话回答：** 所有合法值由 `DailyGoalOptions` 集中定义；写入前校验并抛 `IllegalArgumentException`，读取时对非法值回退默认，同时捕获历史数据类型错误 `ClassCastException`。
+**实现步骤：**
+1. `MainActivity.onWordBooksLoaded()` 接收 `getWordBooks()` 返回的列表。
+2. `hasBothBooks(books)` 分别用 `findBookByCode(books, "cet4")` 和 `findBookByCode(books, "cet6")` 查找。
+3. 两个结果都非 null 才继续更新选项；任一缺失则 `Log.e()` 并调用 `showError()`。
 
-**代码实现：**
-- `DailyGoalOptions` 的 `VALUES` 只读列表为 `[5,10,20,30,40,50,60,70,80,90,100]`，默认 `DEFAULT=10`，`isValidBookCode()` 只接受 `cet4`、`cet6`；`values()` 返回 `Collections.unmodifiableList`。
-- `AppPreferences.setSelectedBookCode()`、`setDailyGoal()` 和 `completeOnboarding()` 先调用 `isValidBookCode/isValid`，非法参数抛 `IllegalArgumentException`。
-- `getSelectedBookCode()`／`getDailyGoal()` 用 `resolveBookCode/resolveDailyGoal` 校验存储值并回退 CET4／10，并用 `try-catch (ClassCastException)` 处理旧版本或外部写入的错误类型。
+**关键方法：**
+- `MainActivity.hasBothBooks()`：判断两本词书记录是否齐全。
+- `MainActivity.findBookByCode()`：按书代码查找词书。
+- `MainActivity.showError()`：显示“词库准备失败”。
 
-**边界与异常：** `SharedPreferences` 以 `cardflow_prefs` 保存 `onboarding_completed`、`selected_book_code`、`daily_goal` 三个键；本模块负责引导首次写入，设置页更新由成员4复用同一个 `AppPreferences`。
+**边界与异常：** `hasBothBooks()` 只检查两条词书记录是否存在；词条非空和导入完整性由 `seedWordBooks()` 的事务保证，不能把“存在”说成逐条校验所有词条内容。
 
-**验证证据：** `AppPreferencesTest` 覆盖默认值、合法值和非法值回退；`DailyGoalOptions.values()` 与引导 Spinner 共用同一列表，代码中对 `ClassCastException` 有回退分支。
+**验证证据：** 正常模拟器启动两本词书显示 4540／2271；`onWordBooksLoaded()` 的缺失分支会停留在错误页，`MainActivity` 不会调用 `showMainPage()`。
 
-### Q12. 点击“确认并开始”到真正进入首页，`confirmOnboarding()` 做了哪些事？中途取消会怎样？
+### Q6. 首次引导的词书单选、每日数量 Spinner 怎么绑定？用了哪些方法？
 
-**一句话回答：** 它读取当前选择，调用 `AppPreferences.completeOnboarding()` 一次性写入三项偏好，再同步设置页和首页并切到首页；未点确认前不写完成标记，重开仍回引导。
+**功能目标：** 让首次用户在固定词书和固定每日数量列表中选择。
 
-**代码实现：**
-- `MainActivity.confirmOnboarding()` 通过 `findBookByCheckedId(onboardingBookGroup.getCheckedRadioButtonId())` 找词书，空选择回退 CET4；`selectedGoal(onboardingDailyGoalSpinner)` 取得目标；`completeOnboarding(book, goal)` 后调用 `syncSettingsFromPreferences()`、`showSelectedBook(book)`、`showMainPage(PAGE_HOME)`。
-- `AppPreferences.completeOnboarding()` 用同一个 `SharedPreferences.Editor` 连续 `putString(selected_book_code, ...)`、`putInt(daily_goal, ...)`、`putBoolean(onboarding_completed, true)`，最后 `apply()`。
-- 启动时 `MainActivity.onWordBooksLoaded()` 只有两本词书通过 `hasBothBooks()` 才继续，随后读取 `isOnboardingCompleted()` 决定 `showOnboarding()` 或 `showMainPage(PAGE_HOME)`。
+**实现步骤：**
+1. `onWordBooksLoaded()` 调用 `updateBookOptionLabels()`，把数据库词数写进 `onboardingCet4Button`／`onboardingCet6Button` 等控件。
+2. `bookCodeToRadioId()` 把偏好中的 `cet4`／`cet6` 映射到 RadioButton ID，`selectDailyGoal(spinner, goal)` 根据 `DailyGoalOptions.values().indexOf(goal)` 设置 Spinner。
+3. `selectedGoal(spinner)` 从当前位置取回每日目标，位置非法时回退 `DailyGoalOptions.DEFAULT`。
 
-**边界与异常：** 如果词库没有两本齐全，`onWordBooksLoaded()` 显示错误而不进入主界面；如果用户只改了 Spinner／RadioButton 但没点确认，三项偏好没有写入，完成标记仍为 `false`。
+**关键方法：**
+- `MainActivity.updateBookOptionLabels()`、`bookCodeToRadioId()`、`selectDailyGoal()`、`selectedGoal()`。
+- `DailyGoalOptions.values()`：固定 `[5,10,20,30,40,50,60,70,80,90,100]`。
+- `AppPreferences.getSelectedBookCode()`／`getDailyGoal()`：读取上次偏好。
 
-**验证证据：** 模拟器清数据后按“5 词/天→确认并开始”进入首页，强停重开直接进入首页；不点确认退出重开仍进入引导；`AppPreferencesTest` 覆盖偏好读取默认／非法值。
+**边界与异常：** Spinner 只展示固定列表，不能用输入框写入任意值；`selectedGoal()` 对非法位置回退默认值 10。
 
+**验证证据：** 引导页实测显示 CET4（4540 词）、CET6（2271 词）和 10 词／天，展开列表可选 5～100；`AppPreferencesTest` 覆盖目标默认与非法值回退。
+
+### Q7. 点击“确认并开始”后 `confirmOnboarding()` 怎样保存偏好并进入首页？
+
+**功能目标：** 一次确认同时确定词书、每日目标和引导完成标记。
+
+**实现步骤：**
+1. `MainActivity.confirmOnboarding()` 用 `findBookByCheckedId(onboardingBookGroup.getCheckedRadioButtonId())` 获取当前词书，空选择回退 CET4。
+2. `selectedGoal(onboardingDailyGoalSpinner)` 读取目标，调用 `AppPreferences.completeOnboarding(book.getCode(), dailyGoal)`。
+3. 随后 `syncSettingsFromPreferences()` 同步设置页控件，`showSelectedBook(book)` 更新当前书展示，最后 `showMainPage(PAGE_HOME)` 进入主界面。
+
+**关键方法：**
+- `MainActivity.confirmOnboarding()`：确认按钮入口。
+- `AppPreferences.completeOnboarding()`：一次性写入 `selected_book_code`、`daily_goal`、`onboarding_completed=true`。
+- `MainActivity.syncSettingsFromPreferences()`、`showSelectedBook()`、`showMainPage()`。
+
+**边界与异常：** 找不到词书时直接 `return`，不保存半套偏好；`completeOnboarding()` 对非法 code／goal 抛 `IllegalArgumentException`，防止写入坏值。
+
+**验证证据：** 模拟器选择 CET4／5 后点确认进入首页，强停重开直接进入首页；设置页显示同样的 5 词／天。
+
+### Q8. 用户没点“确认并开始”退出时，重开仍进入引导的逻辑怎么实现？用了哪些方法？
+
+**功能目标：** 未完成首次设置前，不把用户标记为已完成引导。
+
+**实现步骤：**
+1. `AppPreferences.isOnboardingCompleted()` 读取 `cardflow_prefs` 中的 `onboarding_completed`，默认值为 `false`。
+2. 只有 `confirmOnboarding()` 调用 `completeOnboarding()` 才会把它写成 `true`。
+3. 重开应用时 `onWordBooksLoaded()` 在两本词书齐全后重新检查该布尔值，为 `false` 就调用 `showOnboarding()`。
+
+**关键方法：**
+- `AppPreferences.isOnboardingCompleted()`：读取完成标记。
+- `AppPreferences.completeOnboarding()`：唯一写入完成标记的引导入口。
+- `MainActivity.onWordBooksLoaded()`／`showOnboarding()`：启动时恢复引导。
+
+**边界与异常：** 用户只移动 RadioButton 或 Spinner 不会调用 `completeOnboarding()`；应用进程被杀或 Activity 重建也不会自动变成完成状态。
+
+**验证证据：** 清空数据打开引导后不点确认直接强停，重开仍显示“先完成学习设置”；点确认后重开直接显示首页。
+
+### Q9. `AppPreferences` 怎样校验并回退非法词书、每日目标和错误类型？
+
+**功能目标：** 防止 SharedPreferences 中的坏值破坏引导、设置和学习逻辑。
+
+**实现步骤：**
+1. `DailyGoalOptions.isValidBookCode()` 只接受 `cet4`／`cet6`，`isValid()` 只接受固定列表值。
+2. `setSelectedBookCode()`、`setDailyGoal()`、`completeOnboarding()` 写入前校验，非法值抛 `IllegalArgumentException`。
+3. 读取时 `resolveBookCode()`／`resolveDailyGoal()` 对列表外值回退 CET4／10；`getSelectedBookCode()`／`getDailyGoal()` 捕获 `ClassCastException`，处理旧版本类型不匹配。
+
+**关键方法：**
+- `DailyGoalOptions.isValid()`／`isValidBookCode()`。
+- `AppPreferences.resolveBookCode()`／`resolveDailyGoal()`。
+- `AppPreferences.getSelectedBookCode()`／`getDailyGoal()`。
+
+**边界与异常：** 三个键名分别为 `onboarding_completed`、`selected_book_code`、`daily_goal`，存放在 `cardflow_prefs`；读取回退不主动改写原值，但下次合法写入会覆盖。
+
+**验证证据：** `AppPreferencesTest` 覆盖默认值、合法值、越界目标和非法词书回退；`AppPreferences` 代码中的 `ClassCastException` 分支覆盖错误类型。
+
+### Q10. `DailyGoalOptions` 怎样固定每日数量？设置页怎样复用同一套值？
+
+**功能目标：** 让引导页和设置页共享同一份合法目标和默认值。
+
+**实现步骤：**
+1. `DailyGoalOptions` 定义 `DEFAULT=10`、`BOOK_CET4="cet4"`、`BOOK_CET6="cet6"` 和私有不可变列表 `VALUES=[5,10,20,30,40,50,60,70,80,90,100]`。
+2. `values()` 返回 `Collections.unmodifiableList(VALUES)`，页面用 `indexOf()`／`get()` 在 Spinner 位置和目标值之间转换。
+3. 设置页 `MainActivity.setupSettingsListeners()` 读取选中位置后调用 `DailyGoalOptions.values().get(position)`，再写入 `AppPreferences.setDailyGoal()`。
+
+**关键方法：**
+- `DailyGoalOptions.values()`／`isValid()`。
+- `MainActivity.selectDailyGoal()`／`selectedGoal()`。
+- `MainActivity.setupSettingsListeners()`：设置页 Spinner 监听。
+
+**边界与异常：** 列表外的目标无法通过 UI 产生，直接写偏好也会被 `AppPreferences` 拒绝或回退；活动轮创建时只使用当前目标作为上限，不修改旧轮大小。
+
+**验证证据：** 引导和设置两个 Spinner 均使用 `DailyGoalOptions.values()`；`AppPreferencesTest` 验证 5、10、100 合法和 15、101 等非法值回退。
+
+### Q11. 设置页修改词书和每日目标时怎样写入偏好？用了哪些方法？
+
+**功能目标：** 让用户在完成引导后继续调整当前词书和目标。
+
+**实现步骤：**
+1. `MainActivity.setupSettingsListeners()` 为 `settingsBookGroup` 和 `settingsDailyGoalSpinner` 注册监听器。
+2. 词书单选变化时调用 `findBookByCheckedId()`，若不是程序同步布局则 `appPreferences.setSelectedBookCode(selected.getCode())`，再刷新当前书与首页。
+3. 目标变化时读取 `DailyGoalOptions.values().get(position)`，若与当前不同则 `setDailyGoal()` 并调用 `reconcileDailyGoal(newGoal)`。
+
+**关键方法：**
+- `MainActivity.setupSettingsListeners()`：设置页监听。
+- `AppPreferences.setSelectedBookCode()`／`setDailyGoal()`：写入对应偏好。
+- `MainActivity.reconcileDailyGoal()`：目标变更后的完成状态重算入口。
+
+**边界与异常：** 存在 `updatingSettingsBookGroup` 之类的程序同步标志，避免程序初始化控件时反过来触发保存；无效选择不会写入。
+
+**验证证据：** 模拟器中设置改词书后重启仍保留，改目标后首页预计天数和今日状态刷新；`AppPreferencesTest` 与设置页仪器测试路径覆盖持久化。
+
+### Q12. 词书准备和首次引导的持久化逻辑怎么验证？用了哪些测试方法？
+
+**功能目标：** 证明新库结构、词书数量、偏好默认值和首次分流均可复现。
+
+**实现步骤：**
+1. 纯逻辑测试验证 `AppPreferences` 的默认 CET4／10、合法值、非法值回退。
+2. 仪器测试打开真实 SQLite，验证版本 4 和六张业务表，并用测试数据库检查 `getWordBooks()`。
+3. 模拟器清空应用数据，断网启动，等待词库导入完成后检查引导页和词书数量。
+
+**关键方法：**
+- `AppPreferencesTest`：词书代码与每日目标规则。
+- `LearningRepositoryInstrumentedTest.freshDatabaseUsesVersionFourSchemaWithoutLegacyTables`：建库结构。
+- `MainActivity.loadWordBooks()`／`onWordBooksLoaded()`：真实启动路径。
+
+**边界与异常：** 测试不能替代所有真机的首次导入耗时；真机首次启动仍需等待应用完成本地导入，不把“无网络导入”说成“零耗时”。
+
+**验证证据：** 当前项目测试总数为 JUnit 12 个测试类／51 项、Pixel 8／API 37 仪器测试 12 个测试类／35 项；模拟器首次启动实测两本词书齐全后进入首次引导。

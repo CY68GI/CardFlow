@@ -1,119 +1,230 @@
 # 成员8答疑：拼写练习
 
-> 对应答辩稿：[docs/答辩稿.md](../答辩稿.md) · 全员公共题：[common.md](common.md)
+> 对应答辩稿：[docs/答辩稿.md](../答辩稿.md) · 全员公共答疑：[common.md](common.md)
 > 适用版本：CardFlow v1.3.0（versionCode 5）
-> 回答格式：一句话回答 → 代码实现 → 边界与异常 → 验证证据
 
-## 负责范围
+## 负责功能概述
 
-拼写练习候选与题面、答案规范化与严格判定、正确／错误反馈、保存失败重试、拼写队列、完成清单和与统一错误字段的边界。
+- **负责功能：** 拼写练习候选生成、题面渲染、英文答案规范化与严格判定、空白／正确／错误状态、错误保存与重试、正确反馈、完成清单。
+- **功能作用：** 让用户看中文释义主动拼出英文，用严格拼写检查发现错误并让错词在后续练习中优先出现，同时不修改主学习掌握与每日统计。
+- **主要负责文件：** `SpellingAnswerChecker.java`、`SpellingPracticeActivity.java`、`PracticeRepository.java`、`MasteryQueue.java`、`WordSummaryAdapter.java`、`activity_spelling_practice.xml`、`MainActivity.java`。
+- **核心类与方法：** `SpellingAnswerChecker.normalize()`／`isBlank()`／`isCorrect()`，`PracticeRepository.getSpellingCandidates()`／复用 `recordWrongReviewMistake()`，`SpellingPracticeActivity.loadRound()`／`renderQuestion()`／`submitCheck()`／`showCorrectFeedback()`／`showWrongFeedback()`／`advanceAfterFeedback()`／`handleSaveFailure()`，`MasteryQueue.recordMistake()`／`confirmKnown()`。
+- **共享边界：** 错误写回复用成员7的 `PracticeRepository.recordWrongReviewMistake()` 和统一 `wrong_count/last_wrong_at`；本模块不修改 `learning_rounds`、`learned_at/learned_date` 或 `daily_book_stats`。
 
-**主要代码：** `SpellingAnswerChecker`、`SpellingPracticeActivity`、`PracticeRepository.getSpellingCandidates()`、复用的 `PracticeRepository.recordWrongReviewMistake()`、`MasteryQueue`、`WordSummaryAdapter`。
+## 功能实现答疑
 
-## 问答
+### Q1. 拼写练习的候选词怎样选出并排序？用了哪些方法？
 
-### Q1. 你负责什么？
+**功能目标：** 只从当前词书已掌握词中选最多每日目标数，优先练历史错误更多的词。
 
-**一句话回答：** 我负责拼写练习从选词、显示题面、判断输入到正确／错误反馈、重排、失败重试和完成清单的完整页面流程。
-**代码实现：** 拼写把“看到英文再认”变成“看中文主动写英文”，只练当前词书已掌握词；题面隐藏英文，错误写回统一错误次数，正确只从本轮移出。
-**验证证据：** `SpellingAnswerChecker`、`SpellingPracticeActivity` 与 `PracticeRepository.getSpellingCandidates()`。
-**边界与异常：** 拼写题只来自已掌握词，不包含未掌握词；错词强化的复习流程归成员7。
+**实现步骤：**
+1. `SpellingPracticeActivity.loadRound()` 读取 `bookId` 和 `AppPreferences.getDailyGoal()`，后台调用 `PracticeRepository.getSpellingCandidates(bookId, dailyGoal)`。
+2. SQL 用 `word_learning INNER JOIN words`，条件为 `w.book_id=? AND wl.learned_at IS NOT NULL`。
+3. 按 `wrong_count DESC`、`last_wrong_at DESC`（空值后置）、`source_order ASC`、`id ASC` 排序并 `LIMIT ?`，结果封装为不可变 `WrongReviewCandidate` 列表。
 
-### Q2. 你具体写了哪里？
+**关键方法：**
+- `PracticeRepository.getSpellingCandidates()`：已掌握候选和优先级查询。
+- `SQLiteDatabase.rawQuery()`：绑定当前书 ID 和 limit。
+- `SpellingPracticeActivity.loadRound()`：调用候选查询并处理空／错误状态。
 
-**一句话回答：** 我主要写了 `SpellingAnswerChecker` 的规范化与比较、`SpellingPracticeActivity.submitCheck()` 的分支和状态切换，以及 `handleSaveFailure()`、反馈和完成显示。
-**代码实现：** 候选 SQL 和错误更新在共享的 `PracticeRepository` 中，与成员7复用；队列移动复用 `MasteryQueue`。我负责把这些能力组织成拼写练习状态机。
-**验证证据：** 第 6 章拼写判定、拼写状态机和练习仓库更新证据卡。
-**边界与异常：** 拼写只更新统一错误字段，不改掌握状态、今日已学、今日已背或连续天数；历史错误不会因拼对一次清零。
+**边界与异常：** 未掌握词不会进入拼写；没有已掌握词时显示“暂无已掌握单词”；候选数不足每日目标时返回实际数量；不混入另一本书。
 
-### Q3. 怎么证明有效？
+**验证证据：** `PracticeRepositoryInstrumentedTest` 的拼写候选测试验证已掌握过滤、错误优先级、空书和排序；`SpellingQueueTest` 验证队列上限与重排规则。
 
-**一句话回答：** 纯测试证明规范化规则和队列，仪器测试证明空白、正确、错误、重排、失败保留输入、重试和重建行为；现场 `abondon` 会显示正确答案并计错，下一题 `a` 拼对显示“拼写正确”。
-**代码实现：** 保存失败时用 SQLite 触发器让 `UPDATE` 抛错，测试确认输入框仍保留原文本、当前题未变、错误次数未增，删除触发器后重试成功。
-**验证证据：** `SpellingAnswerCheckerTest`、`SpellingQueueTest`、`SpellingPracticeActivityInstrumentedTest`、D16–D18。
-**边界与异常：** 拼写中途队列／输入不恢复，重建后重新选词；错词计数共享 PracticeRepository，但主学习与统计逻辑不在本模块。
+### Q2. 进入拼写页后怎样构建本轮队列和题面？用了哪些方法？
 
-### Q4. 拼写题从哪里选，为什么先出现错误次数多的词？
+**功能目标：** 把候选词转换成内存队列，并在加载完成后显示第一道中文题面。
 
-**一句话回答：** 只从当前词书已掌握词中按错误次数降序、最近错误时间降序、原顺序升序取最多当前每日目标数；错误越多说明越需要主动回忆，所以优先。
-**代码实现：** `getSpellingCandidates(bookId,limit)` 的 WHERE 要求当前 `book_id` 且 `learned_at IS NOT NULL`，不再要求错误大于 0；从未错过的已掌握词也可进入，按原顺序补足。演示中 `abandon` 错 2 次，所以比错 1 次的 `a` 先出现。
-**验证证据：** `PracticeRepository.getSpellingCandidates()` 的 SQL 与 `PracticeRepositoryInstrumentedTest`。
-**边界与异常：** 这是复习优先级，不是能力标签；错误次数不会因一次拼对自动清零，排序反映长期历史。
+**实现步骤：**
+1. `SpellingPracticeActivity.loadRound()` 发送 `requestId = ++operationRequestId`，显示 loading；成功回调时再检查 `isCurrentOperation(requestId)`。
+2. `applyCandidates(candidates)` 用 `LinkedHashMap` 按 `wordId` 去重写入 `wordsById` 与 `initialWords`，再调用 `MasteryQueue.fromInitialSelection(initialWords)`。
+3. 最后 `renderQuestion()` 显示当前词性（存在时）、中文释义、输入框和检查按钮。
 
-### Q5. 空白、大小写、首尾空格、内部空格分别怎么判？
+**关键方法：**
+- `SpellingPracticeActivity.loadRound()`／`applyCandidates()`。
+- `MasteryQueue.fromInitialSelection()`：内存队列初始化。
+- `SpellingPracticeActivity.renderQuestion()`：题面渲染入口。
 
-**一句话回答：** 空白只提示不计错；非空先去首尾空白、用 `Locale.ROOT` 转小写、再做完全相等比较，所以 `AbAnDon` 正确，但 `aban don` 和错字仍错误。
-**代码实现：** `normalize(raw)` 对 `null` 当空串，否则 `raw.trim().toLowerCase(Locale.ROOT)`；`isBlank()` 看规范化后是否空，`isCorrect()` 要求预期词非空且 `normalize(raw).equals(normalize(expectedWord))`，不做编辑距离、同义词或忽略内部空格。
-**验证证据：** `SpellingAnswerChecker.java`、`SpellingAnswerCheckerTest`、页面空白和错误输入测试。
-**边界与异常：** 只忽略首尾空白和英文大小写，不支持多答案、释义作答或提示后部分得分。
+**边界与异常：** 空候选走 `showEmpty()`；加载异常走 `showError()`；页面重建会重新 `loadRound()`，不恢复旧队列和输入。
 
-### Q6. 拼错一次后具体发生什么？为什么先保存再移动队列？
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证加载、题面和流程；`rebuiltSpellingActivityStartsFreshRoundAndKeepsSavedMistake` 验证重建行为。
 
-**一句话回答：** 非空错误先进入 `SAVING` 禁用控件，把统一 `wrong_count` 加一、`last_wrong_at` 更新；保存成功后内存队列才移到队尾并显示正确答案，失败时原题和输入不丢。
-**代码实现：** `recordWrongReviewMistake()` 只更新已掌握词，影响行数不是 1 会抛异常。页面在后台成功回调中再次确认请求有效且仍是当前词，然后调用 `queue.recordMistake(wordId)`，进入 `WRONG_FEEDBACK`；异常则 `handleSaveFailure()` 恢复 `SAVE_ERROR`，输入框和检查按钮启用，再点检查可重试。
-**验证证据：** `SpellingPracticeActivity.submitCheck()`、`handleSaveFailure()`、`PracticeRepository.recordWrongReviewMistake()`、保存失败仪器测试。
-**边界与异常：** 若把队列移动放在数据库保存之前，保存失败时界面会先离开当前词、数据库却没记错；这正是测试要防止的假成功。
+### Q3. 拼写题面怎样显示中文、词性、输入框并隐藏英文答案？用了哪些方法？
 
-### Q7. 拼对后单词什么时候移出，为什么不清零历史错误次数？如果正确分支重置错误会怎样？
+**功能目标：** 用户只能看到中文提示和输入控件，不能提前看到英文和音标。
 
-**一句话回答：** 点“检查”判定正确时立即从内存队列移出并显示完整答案，点“下一个单词”只是继续；正确不写数据库、不重置历史错误，否则长期薄弱排序会丢失。
-**代码实现：** `isCorrect` 分支调用 `queue.confirmKnown(wordId)` 后进入 `CORRECT_FEEDBACK`；`showCorrectFeedback()` 展示标题、完整单词和释义，不调用仓库。历史 `wrong_count/last_wrong_at` 保留，能让后续练习继续优先照顾反复错过的词。
-**验证证据：** `SpellingPracticeActivity.submitCheck()`、`showCorrectFeedback()`、`SpellingQueueTest`、`spellingHandlesBlankCorrectWrongRetryAndCompletion`。
-**边界与异常：** 一次拼对说明本次输出正确，不代表过去没有薄弱记录；如果未来要做“已掌握错误清零”，需要单独设计历史统计与优先级规则。
+**实现步骤：**
+1. `renderQuestion()` 从 `queue.getCurrentEntry()` 和 `wordsById` 取当前 `Word`，设置进度文本 `待拼写 当前数/总数`。
+2. `partOfSpeechText` 和 `meaningText` 分别绑定词性（无值隐藏）与中文释义；`input.setText("")` 清空输入并启用，错误文本隐藏。
+3. 布局 `activity_spelling_practice.xml` 的 `spelling_question_container` 只包含词性、释义、输入框、错误文本和检查按钮，不包含答案／音标控件；反馈页由 `feedbackContainer` 在判定后显示。
 
-### Q8. 拼写保存失败时用户已经输入的内容会不会丢？怎么重试？
+**关键方法：**
+- `SpellingPracticeActivity.renderQuestion()`：题面绑定。
+- `activity_spelling_practice.xml`：题面／反馈容器布局。
+- `SpellingPracticeActivity.showCorrectFeedback()`／`showWrongFeedback()`：判定后答案展示。
 
-**一句话回答：** 不会丢。错误发生在后台保存阶段，`handleSaveFailure()` 只恢复输入和按钮、显示错误提示，没有调用 `renderQuestion()` 清空输入；状态变为 `SAVE_ERROR`，再次点“检查”会重新读取同一个输入和当前词。
-**代码实现：** 成功路径才把状态改 `WRONG_FEEDBACK` 并移动队列；失败路径恢复 `questionContainer` 与 `feedbackContainer` 的可见性，保留 `EditText` 文本。测试在数据库更新前创建触发器，失败后断言原题、原文本、按钮可用和错误数不变，移除触发器再点成功。
-**验证证据：** `SpellingPracticeActivity.handleSaveFailure()`、`saveFailurePreservesQuestionInputAndQueueUntilRetrySucceeds`。
-**边界与异常：** 保存失败时不会提示“拼写错误”或正确答案，因为那次错误还没有被系统接受；用户看到的是“保存失败，请重试。”
+**边界与异常：** 词性为空时隐藏标签；输入框 `inputType` 为单行无建议文本；题面阶段错误提示清空，空白提交只在 `spelling_error_text` 显示提示，不推进队列。
 
-### Q9. 拼写练习会改变今日已背、掌握状态或连续天数吗？重建页面又怎样？
+**验证证据：** 模拟器题面只显示中文释义和输入框，提交后反馈才显示正确答案；`spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证题面与反馈切换。
 
-**一句话回答：** 都不会。拼写只更新统一错误次数和最近错误时间，不写掌握日期、学习轮或每日统计；重建页面重新选词开始新队列，但已保存错误次数保留。
-**代码实现：** 正确分支只改内存队列，错误分支只调用 `recordWrongReviewMistake()` 更新 `word_learning` 的 `wrong_count/last_wrong_at`；`rebuiltSpellingActivityStartsFreshRoundAndKeepsSavedMistake()` 验证重建后输入和队列不恢复、错误计数仍保留，且非错误状态与偏好不变。
-**验证证据：** `PracticeRepository.recordWrongReviewMistake()`、`SpellingPracticeActivity.loadRound()`、重建与保存失败仪器测试。
-**边界与异常：** 统计页累计答错会因拼写错误增加，这是统一错误事实的预期结果；但今日已学只统计主学习首次确认知道的不同词。
+### Q4. `SpellingAnswerChecker.normalize()` 怎样处理 null、首尾空格和大小写？
 
----
+**功能目标：** 将所有答案统一成可比较字符串，同时避免地区语言差异。
 
-<a id="common-qa"></a>
-### Q10. `SpellingAnswerChecker` 的三个方法具体怎么处理 null、空白、大小写和内部空格？
+**实现步骤：**
+1. `normalize(raw)` 对 `raw == null` 返回空串。
+2. 非 null 调用 `raw.trim()` 去掉首尾空白。
+3. 调用 `toLowerCase(Locale.ROOT)` 转为不受地区设置影响的小写字符串并返回。
 
-**一句话回答：** `normalize()` 对 null 返回空串，否则 `trim().toLowerCase(Locale.ROOT)`；`isBlank()` 判断规范化后是否为空；`isCorrect()` 要求标准词规范化非空且与输入规范化后完全相等。
+**关键方法：**
+- `SpellingAnswerChecker.normalize()`：规范化入口。
+- `String.trim()`／`toLowerCase(Locale.ROOT)`：首尾空白与大小写处理。
+- `SpellingPracticeActivity.submitCheck()`：读取 `input.getText().toString()` 后调用规范化相关判断。
 
-**代码实现：**
-- `SpellingAnswerChecker.normalize(String raw)`：`raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)`；使用 `Locale.ROOT` 避免地区差异影响大小写转换。
-- `isBlank(raw)` 调用 `normalize(raw).isEmpty()`；`isCorrect(raw, expectedWord)` 先 `String expected = normalize(expectedWord)`，再判断 `!expected.isEmpty() && normalize(raw).equals(expected)`，没有 `contains`、编辑距离或同义词。
-- `SpellingPracticeActivity.submitCheck()` 在 `isBlank(rawInput)` 时设置 `state=QUESTION`、显示 `spelling_blank` 错误文本并启用输入／检查按钮后直接 `return`，不访问数据库、队列或 `operationRequestId`。
+**边界与异常：** 只忽略首尾空白和大小写，不删除内部空格，不做同义词、拼写距离或音近替换；null 等价空串。
 
-**边界与异常：** `AbAnDon` 判定正确；` ban don ` 因为内部空格不等；空串、全空白或 null 不计错；标准词为空时 `isCorrect()` 返回 false。
+**验证证据：** `SpellingAnswerCheckerTest` 覆盖 null、空串、`AbAnDon`、首尾空格和混合大小写；界面测试验证这些输入在拼写流程中的结果。
 
-**验证证据：** `SpellingAnswerCheckerTest` 覆盖 null、大小写、首尾空格、内部空格和错字；`SpellingQueueTest` 与 `SpellingPracticeActivityInstrumentedTest.spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证空白不推进、不增加错误。
+### Q5. 空白输入怎样判定并提示？用了哪些方法？
 
-### Q11. 拼写错误为什么先进入 `SAVING` 保存数据库，保存成功后才移动内存队列？失败怎样恢复？
+**功能目标：** 空白拼写不推进队列、不计错、不调用数据库，只提示用户输入。
 
-**一句话回答：** 错误分支先在后台把 `wrong_count` 加一，成功后才把队列移到队尾并显示正确答案；保存失败则回到 `SAVE_ERROR`，保留当前题、原输入和原队列，用户可重试。
+**实现步骤：**
+1. `submitCheck()` 首先要求 `state==QUESTION` 或 `SAVE_ERROR`，否则直接返回。
+2. 读取原始输入后调用 `SpellingAnswerChecker.isBlank(rawInput)`；内部是 `normalize(raw).isEmpty()`。
+3. 为真时把 `state` 设为 `QUESTION`、`errorText` 设为 `spelling_blank` 并显示，启用输入框和检查按钮，然后 `return`。
 
-**代码实现：**
-- `SpellingPracticeActivity.submitCheck()` 在非空且 `SpellingAnswerChecker.isCorrect` 为 false 时，令 `requestId = ++operationRequestId`、`state = SAVING`、禁用 `input/checkButton`、隐藏错误文本，再调用 `PracticeRepository.recordWrongReviewMistake(wordId)`。
-- 成功回调先检查 `isCurrentOperation(requestId)`、`state == SAVING`、队列头仍是同一个 `wordId`，然后 `queue.recordMistake(wordId)`，设置 `state = WRONG_FEEDBACK` 并 `showWrongFeedback(word)`，显示“拼写错误，正确答案：…”和释义。
-- 异常或队列校验失败调用 `handleSaveFailure()`：`state = SAVE_ERROR`、重新启用 `input/checkButton`、显示 `spelling_save_failed`，`questionContainer` 可见而 `feedbackContainer` 隐藏；输入框内容没有被清空。
+**关键方法：**
+- `SpellingPracticeActivity.submitCheck()` 的空白分支。
+- `SpellingAnswerChecker.isBlank()`：基于 `normalize()` 判断。
+- `TextView.setText()`／`setVisibility()`：错误文本显示。
 
-**边界与异常：** `onDestroy()` 递增 `operationRequestId` 并关闭 executor，旧回调不会更新新页面；`PracticeRepository.recordWrongReviewMistake()` 只更新 `learned_at IS NOT NULL` 的词，影响行数不为 1 就抛异常，未掌握词不会被拼写错误累加。
+**边界与异常：** 空串、全空格和 null 都视为空白；空白分支不递增 `operationRequestId`，不调用 `queue.recordMistake()` 或 `PracticeRepository`，当前词和错误次数不变。
 
-**验证证据：** `SpellingPracticeActivityInstrumentedTest.saveFailurePreservesQuestionInputAndQueueUntilRetrySucceeds` 用 SQLite 触发器强制失败，验证原题／输入保留和重试成功；`spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证错误反馈与重排。
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证空白提交后题面不变、错误次数不变、输入可再次使用；`SpellingAnswerCheckerTest` 验证 `isBlank()`。
 
-### Q12. 拼写正确分支为什么不写数据库？它怎样保证不改掌握状态、今日进度和连续天数，页面重建又怎样？
+### Q6. `isCorrect()` 怎样做严格拼写判定？用了哪些方法？
 
-**一句话回答：** 正确时 `isCorrect()` 为真后只调用 `queue.confirmKnown(wordId)` 从内存队列移出并显示反馈，不调用 Repository；因此不会改 `word_learning.learned_at`、`daily_book_stats` 或 `learning_rounds`，历史 `wrong_count/last_wrong_at` 也保持不变；重建时 `loadRound()` 按当前数据库重新从已掌握词选词。
+**功能目标：** 忽略首尾空白和大小写，但严格要求每个字母与标准单词一致。
 
-**代码实现：**
-- `submitCheck()` 正确分支执行 `if (!queue.confirmKnown(wordId)) return;`，随后 `hideKeyboard()`、`state=CORRECT_FEEDBACK`、`showCorrectFeedback(word)`，显示“拼写正确”、完整单词、释义和“下一个单词”。
-- 错误分支只通过 `PracticeRepository.recordWrongReviewMistake()` 更新 `word_learning.wrong_count/last_wrong_at`；`PracticeRepository.getSpellingCandidates()` 只从 `learned_at IS NOT NULL` 选词，不写 `daily_book_stats` 或 `learning_rounds`。
-- `SpellingPracticeActivity.loadRound()` 把 `getSpellingCandidates(bookId,dailyGoal)` 的结果通过 `applyCandidates()` 建立 `MasteryQueue`；`onDestroy()` 递增请求号并关闭 executor，新 Activity 不恢复旧队列／输入，但数据库中的错误字段保留。
+**实现步骤：**
+1. `isCorrect(raw, expectedWord)` 先对 `expectedWord` 调用 `normalize()` 得到 `expected`。
+2. 若 `expected.isEmpty()` 返回 false；否则对 `raw` 调用 `normalize()`。
+3. 用 `equals()` 比较规范化后的输入与预期词，完全相等才返回 true。
 
-**边界与异常：** 拼写练习不计入“今日已学／今日已背／累计完成天数／连续天数”，只有错误会使统计的累计答错增加；一次正确不会清零历史错误，也不会把未掌握词变成已掌握。
+**关键方法：**
+- `SpellingAnswerChecker.isCorrect()`：严格相等入口。
+- `SpellingAnswerChecker.normalize()`：两侧同样规范化。
+- `SpellingPracticeActivity.submitCheck()`：调用 `isCorrect()` 分支。
 
-**验证证据：** `SpellingPracticeActivityInstrumentedTest` 的 `spellingHandlesBlankCorrectWrongRetryAndCompletion`、`rebuiltSpellingActivityStartsFreshRoundAndKeepsSavedMistake` 验证流程与重建边界；`PracticeRepositoryInstrumentedTest` 的拼写候选测试验证只从已掌握词按错误优先级选词。
+**边界与异常：** `AbAnDon` 和 ` abandon ` 判对；`aban don`、漏字母、多字母、错字母判错；不接受通配符、近似拼写或只输入中文释义。
 
+**验证证据：** `SpellingAnswerCheckerTest` 覆盖正确大小写、首尾空白、内部空格、错字和空标准词；`SpellingPracticeActivityInstrumentedTest` 验证正确与错误反馈分支。
+
+### Q7. 拼写错误时怎样保存数据库并把词重排到队尾？用了哪些方法？
+
+**功能目标：** 非空错误必须把统一错误次数加一并重排，保存成功后才显示错误反馈。
+
+**实现步骤：**
+1. `submitCheck()` 判定非空且 `isCorrect()` 为 false 后，`requestId = ++operationRequestId`，设置 `state=SAVING`，禁用输入框和检查按钮，隐藏旧错误文本。
+2. `databaseExecutor` 中新建 `PracticeRepository` 调用 `recordWrongReviewMistake(wordId)`，更新 `word_learning.wrong_count+1`、`last_wrong_at`。
+3. 成功回调检查请求号、状态和当前词仍相同后，`queue.recordMistake(wordId)` 移到队尾，`state=WRONG_FEEDBACK`，`showWrongFeedback(word)` 显示正确答案和释义。
+
+**关键方法：**
+- `SpellingPracticeActivity.submitCheck()` 错误分支。
+- `PracticeRepository.recordWrongReviewMistake()`：统一错误字段更新。
+- `MasteryQueue.recordMistake()`：内存队列移到队尾。
+
+**边界与异常：** 只有 `learned_at IS NOT NULL` 的词能被更新；队列移动发生在数据库成功回调之后；错误反馈页的“下一个单词”由 `advanceAfterFeedback()` 处理，不会再次计错。
+
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证错误后重排和正确答案显示；`PracticeRepositoryInstrumentedTest` 验证错误次数加一与固定时钟。
+
+### Q8. 拼写保存失败时怎样保留输入并允许重试？用了哪些方法？
+
+**功能目标：** 数据库异常不会吞掉用户已输入的内容，也不会错误移动队列。
+
+**实现步骤：**
+1. 错误分支在调用仓库前已把状态设为 `SAVING` 并禁用输入和按钮；仓库抛出异常后主线程调用 `handleSaveFailure()`。
+2. `handleSaveFailure()` 只在 `state==SAVING` 时把状态改为 `SAVE_ERROR`，重新启用 `input` 与 `checkButton`，显示 `spelling_save_failed` 错误文本。
+3. 它把 `questionContainer` 设为可见、`feedbackContainer` 设为隐藏，但没有调用 `renderQuestion()` 清空输入，也没有调用 `queue.recordMistake()`；用户再次点检查会重走 `submitCheck()`。
+
+**关键方法：**
+- `SpellingPracticeActivity.handleSaveFailure()`：失败恢复。
+- `SpellingPracticeActivity.submitCheck()` 的 `SAVE_ERROR` 可重试条件。
+- `PracticeRepository.recordWrongReviewMistake()`：异常触发点。
+
+**边界与异常：** 失败时原题、原输入和原队列不变；错误次数保持旧值；不显示“拼写错误”或正确答案，避免把未成功提交当成已判定错误。
+
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.saveFailurePreservesQuestionInputAndQueueUntilRetrySucceeds` 用 SQLite 触发器强制失败，断言输入与题目保留，移除触发器后重试成功。
+
+### Q9. 拼写正确后怎样立即移出并显示反馈？为什么正确分支不写数据库？
+
+**功能目标：** 正确时从当前内存队列移出该词，显示完整单词和释义，但不修改历史错误事实。
+
+**实现步骤：**
+1. `submitCheck()` 在 `isCorrect()` 为真时调用 `queue.confirmKnown(wordId)`；返回 false 就直接退出。
+2. 调用 `hideKeyboard()`，设置 `state=CORRECT_FEEDBACK`，再 `showCorrectFeedback(word)`：显示“拼写正确”、完整单词和释义，显示“下一个单词”。
+3. 正确分支没有调用 `PracticeRepository`，所以不改 `word_learning`、`learning_rounds` 或 `daily_book_stats`；`wrong_count/last_wrong_at` 不清零。
+
+**关键方法：**
+- `SpellingPracticeActivity.submitCheck()` 正确分支。
+- `SpellingPracticeActivity.showCorrectFeedback()`。
+- `MasteryQueue.confirmKnown()`：移出当前内存队列。
+
+**边界与异常：** 拼写正确不会把未掌握词变已掌握；不会减少历史错误次数；不会改今日已学、今日已背或连续天数；点击“下一个单词”只是继续，不是移出时机。
+
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证正确反馈；`SpellingQueueTest` 验证确认后队列减少；每日表不变由仪器测试快照覆盖。
+
+### Q10. 反馈后“下一个单词”怎样决定下一题或完成？用了哪些方法？
+
+**功能目标：** 统一处理正确和错误反馈后的继续动作，队列空时进入完成页。
+
+**实现步骤：**
+1. `SpellingPracticeActivity.setupListeners()` 将 `nextButton` 点击绑定到 `advanceAfterFeedback()`。
+2. `advanceAfterFeedback()` 只在 `state==CORRECT_FEEDBACK` 或 `WRONG_FEEDBACK` 时继续；若 `queue==null` 调 `showError()`。
+3. 若 `queue.isFinished()` 调 `showComplete()`，否则调用 `renderQuestion()` 显示下一题。
+
+**关键方法：**
+- `SpellingPracticeActivity.advanceAfterFeedback()`。
+- `MasteryQueue.isFinished()`／`getCurrentEntry()`。
+- `SpellingPracticeActivity.showComplete()`／`renderQuestion()`。
+
+**边界与异常：** 错误反馈时该词刚被 `recordMistake()` 放回队尾，所以下一题一般不是同一词；正确反馈时该词已从队列移出；`SAVE_ERROR` 和 `QUESTION` 状态不会被此方法推进。
+
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.spellingHandlesBlankCorrectWrongRetryAndCompletion` 完整走完空白、正确、错误、重试和完成；源码中 `advanceAfterFeedback()` 的状态检查可从上述行为核对。
+
+### Q11. 拼写练习完成清单和页面销毁怎样实现？用了哪些方法？
+
+**功能目标：** 所有不同单词至少拼对一次后显示本轮清单；退出或重建时不恢复中途队列，但保留已保存错误。
+
+**实现步骤：**
+1. 全部拼对后 `showComplete()` 设置 `state=COMPLETE`，隐藏题面／反馈，显示 `completeContainer`，把 `initialWords` 交给 `WordSummaryAdapter`，每词列出一次及释义。
+2. `onDestroy()` 执行 `operationRequestId++`、`databaseExecutor.shutdownNow()`、`mainHandler.removeCallbacksAndMessages(null)`，阻止旧请求更新已销毁页面。
+3. 重建时新 Activity 在 `onCreate()` 调 `loadRound()`，重新查询 `getSpellingCandidates(bookId, dailyGoal)` 建立新队列；先前已成功写入的错误次数仍在 SQLite。
+
+**关键方法：**
+- `SpellingPracticeActivity.showComplete()`、`WordSummaryAdapter`：完成清单。
+- `SpellingPracticeActivity.onDestroy()`／`loadRound()`：生命周期与重新加载。
+- `PracticeRepository.getSpellingCandidates()`：重建候选。
+
+**边界与异常：** 完成清单只列本轮初始不同词；中途未拼对的队列和输入不恢复，属于首版内存练习设计；重建不会重置已保存错误。
+
+**验证证据：** `SpellingPracticeActivityInstrumentedTest.rebuiltSpellingActivityStartsFreshRoundAndKeepsSavedMistake` 验证重建后的新队列与错误保留；`spellingHandlesBlankCorrectWrongRetryAndCompletion` 验证完成清单。
+
+### Q12. 拼写练习不影响主学习进度的边界怎么保证？用了哪些测试方法？
+
+**功能目标：** 用纯规则、仓库和页面测试覆盖判定、队列、保存失败、重建和统计边界。
+
+**实现步骤：**
+1. `SpellingAnswerCheckerTest` 测规范化、空白与正确判定；`SpellingQueueTest` 测答错移队尾、正确移出和完成。
+2. `PracticeRepositoryInstrumentedTest` 测拼写候选只取当前书已掌握词、排序和错误字段更新；`SpellingPracticeActivityInstrumentedTest` 测页面空白、正确、错误、保存失败重试、重建和完成。
+3. 仪器测试通过数据库快照校验拼写练习不修改 `learning_rounds`、`daily_book_stats` 或掌握日期，错误计数只通过 `recordWrongReviewMistake()` 增加。
+
+**关键方法：**
+- `SpellingAnswerCheckerTest`／`SpellingQueueTest`：JUnit 纯规则。
+- `PracticeRepositoryInstrumentedTest`：候选与错误更新 SQL。
+- `SpellingPracticeActivityInstrumentedTest`：页面状态与异常恢复。
+
+**边界与异常：** 拼写错误会增加统计页累计答错，但这是统一错误事实的预期结果；测试不覆盖语音发音或同义词，因为产品未实现这些功能。
+
+**验证证据：** 当前项目 JUnit 12 个测试类／51 项、Pixel 8／API 37 仪器测试 12 个测试类／35 项全部通过，包含拼写判定、候选、错误更新、页面异常和重建测试。

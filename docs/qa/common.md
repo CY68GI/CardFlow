@@ -1,135 +1,229 @@
-# 全员公共题与跨模块压力题
+# 全员公共答疑：跨模块功能实现
 
 > 对应答辩稿：[docs/答辩稿.md](../答辩稿.md)
 > 适用版本：CardFlow v1.3.0（versionCode 5）
-> 回答格式：一句话回答 → 代码实现 → 边界与异常 → 验证证据
 
-本文件面向八名成员共同使用：保留原答辩稿的 8 道公共题与 3 道压力追问，并新增 1 道跨模块代码题。
+## 全员公共概述
 
-## 问答
+- **涉及功能：** 六张业务表的数据流、主学习断点恢复、统一答错计数、错词强化与拼写练习的写入边界、只读搜索／统计、页面重建和主题外壳解耦。
+- **公共规则作用：** 说明多个成员共享的数据库、仓库和页面框架如何配合，避免把同一个 `wrong_count`、同一个活动轮或同一套统计口径讲成多份互相矛盾的数据。
+- **涉及文件与数据表：** `CardFlowDatabaseHelper.java`、`LearningRepository.java`、`PracticeRepository.java`、`WordSearchRepository.java`、`LearningStatisticsRepository.java`、`MainActivity.java`、`StudyActivity.java`、`WrongReviewActivity.java`、`SpellingPracticeActivity.java`；表为 `word_books`、`words`、`word_learning`、`learning_rounds`、`learning_round_items`、`daily_book_stats`。
+- **共享边界：** 成员1负责外壳和主题，成员2负责建库和首次导入，成员3负责活动轮与确认事务，成员4负责首页与目标重算，成员5负责只读复习和搜索，成员6负责统计汇总，成员7/8负责练习错误写回；共享文件按方法归属，不按文件独占。
 
-### Q1. CardFlow／词川是什么软件，主要解决什么问题？
+## 功能实现答疑
 
-**一句话回答：** CardFlow 是一款 Java + XML 开发的本地单词闪卡背诵器，用“答错重现直到确认掌握”的闭环帮助学生每天背词并看见真实进度。
-**代码实现：** 用户先选 CET4／CET6 和每日数量，正面主动回忆，答错排队重来，确认知道后进入掌握清单；首页提供连续天数和进度，之后还能只读复习、查词、看统计、做错词强化和拼写。
-**验证证据：** 五个底栏入口、主学习流程和本地 SQLite v4。
-**边界与异常：** 当前不是在线词典，不含账号、云同步、发音或自定义词书导入。
+### Q1. 从启动应用到完成一轮学习，界面层和仓库层的方法怎样串起来？
 
-### Q2. 为什么采用 Java + XML 和原生 SQLite？
+**功能目标：** 把一次完整背词流程从启动准备、选词、答题、确认到完成页串成可追踪的调用链。
 
-**一句话回答：** Java + XML 符合课程对基础 Android 开发的训练，原生 SQLite 足以支撑本地词书、轮次和每日统计，并让我们直接理解 Activity、事务和参数化 SQL。
-**代码实现：** 页面使用 `AppCompatActivity`、Material 组件和 XML；核心规则放纯 Java 类，数据访问集中 Repository，数据库由 `SQLiteOpenHelper` 管理。没有额外持久化框架或图表库。
-**验证证据：** `StudyActivity`、`MasteryQueue`、`LearningRepository`、`CardFlowDatabaseHelper`。
-**边界与异常：** 原生 SQL 需要我们显式处理迁移、事务和并发保护，但结构透明、离线依赖少。
+**实现步骤：**
+1. `MainActivity.onCreate()` 调 `loadWordBooks()` 读取词书并分流到引导或首页；引导完成后 `showMainPage(PAGE_HOME)`。
+2. 首页点击学习由 `MainActivity.startStudyRound()` 启动 `StudyActivity`；`StudyActivity.loadRound()` 调 `LearningRepository.getOrCreateActiveRound()` 获取活动轮并 `getRoundSnapshot()` 渲染。
+3. 页面提交走 `StudyActivity.submitMistake()`／`submitConfirmKnown()` → `LearningRepository.recordMistake()`／`confirmKnown()`；最后一项确认后 `launchRoundComplete()` 打开 `RoundCompleteActivity`。
 
-### Q3. 数据库六张业务表做什么？为什么答错次数要统一？
+**关键方法：**
+- `MainActivity.loadWordBooks()`、`showMainPage()`、`startStudyRound()`：入口与页面跳转。
+- `StudyActivity.loadRound()`、`renderFront()`、`submitMistake()`、`submitConfirmKnown()`：学习页状态。
+- `LearningRepository.getOrCreateActiveRound()`、`recordMistake()`、`confirmKnown()`：核心事务。
 
-**一句话回答：** 两张存词书内容，三张存学习和活动轮，一张存每日统计；主学习、错词强化、拼写错误和统计都使用同一个 `wrong_count/last_wrong_at`，所以“错得更多”只有一个事实来源。
-**代码实现：** `word_books`、`words`；`word_learning`（掌握日期、累计错误、最近错误）；`learning_rounds`、`learning_round_items`（活动轮和队列）；`daily_book_stats`（按词书和日期记已学数、完成状态）。轮内的 `round_wrong_count` 只记录本轮次数，不替代词级累计值。
-**验证证据：** `CardFlowDatabaseHelper.createLearningSchema()`、`WrongCountRules`、`PracticeRepository.recordWrongReviewMistake()`。
-**边界与异常：** 正确确认、“记住了”或拼写正确不会减少或清零历史错误次数。
+**边界与异常：** 页面重建时同一活动轮会被复用；未提交的点击不写库；完成前不能创建新轮；错词和拼写是独立 Activity，不在这条主轮调用链里。
 
-### Q4. 哪些操作立即写数据库，哪些只在内存里？
+**验证证据：** 模拟器从首次引导完整走完 5 词；`LearningRepositoryInstrumentedTest` 覆盖活动轮、答错、确认和完成。
 
-**一句话回答：** 主学习的有效答错和确认知道立即事务保存；错词“又忘了”和拼写错误立即保存；“记住了”、拼写正确、练习中的队列／输入／反馈以及主学习未提交的“认识／不认识”选择都不写学习数据库。
-**代码实现：** 主学习答错更新错误与轮内位置，确认更新掌握和每日统计，所以退出可恢复；错词和拼写每次错误更新 `wrong_count/last_wrong_at`，但练习队列表没有持久化，重建会重新选词。
-**验证证据：** `LearningRepository.recordMistake/confirmKnown`、`PracticeRepository.recordWrongReviewMistake`、`WrongReviewActivity`、`SpellingPracticeActivity`。
-**边界与异常：** 设置页修改词书和每日数量会立即写 `SharedPreferences`，这不属于学习轮队列。
+### Q2. 六张业务表之间怎样配合？建表和查询分别用了哪些方法？
 
-### Q5. 为什么主学习轮能断点恢复，错词强化和拼写不能恢复中途队列？
+**功能目标：** 用六张表分别保存词书内容、学习事实、活动轮、轮内项目和每日统计。
 
-**一句话回答：** 主学习轮是核心，使用 `learning_rounds` 与 `learning_round_items` 持久化整个队列；错词和拼写是补充训练，首版队列只在内存，但已经发生的错误次数仍立即保存。
-**代码实现：** 活动轮表有 `WHERE status='ACTIVE'` 的部分唯一索引，每本词书同时最多一个活动轮；重新进入读取同一轮和最小 `pending_order`。练习重进按数据库最新错误优先级重新选，不需要额外轮表。
-**验证证据：** `LearningRepository.getOrCreateActiveRound()`、`idx_one_active_round_per_book`、重建页面仪器测试。
-**边界与异常：** 强停或系统重建时主学习恢复到已保存的当前词正面；未提交的评价不保存，不会丢失已经计入的错误或掌握。
+**实现步骤：**
+1. `CardFlowDatabaseHelper.onCreate()` 调 `createWordbookSchema()` 创建 `word_books` 和 `words`，调 `createLearningSchema()` 创建其余四张表及索引。
+2. `LearningRepository` 以 `words + word_learning + learning_rounds + learning_round_items` 完成主学习；`daily_book_stats` 保存按书、按日期的已学与完成。
+3. `PracticeRepository` 读取 `words + word_learning` 选错词和拼写候选并更新 `word_learning`；`LearningStatisticsRepository` 只读汇总上述表；`WordSearchRepository` 只读 `words + word_learning`。
 
-### Q6. 连续学习天数为什么按所有词书计算？同一天完成两本会算两天吗？
+**关键方法：**
+- `CardFlowDatabaseHelper.onCreate()`、`createWordbookSchema()`、`createLearningSchema()`。
+- `LearningRepository.recordMistake()`／`confirmKnown()`：跨表写入主路径。
+- `PracticeRepository.getWrongReviewCandidates()`／`getSpellingCandidates()`：练习候选查询。
 
-**一句话回答：** 不会算两天。`getCompletedDates()` 取所有词书 `completed=1` 的不同日期，`computeStreak()` 从今天或昨天连续倒推，同一天两本书也只算一天。
-**代码实现：** 任一当前学习词书某天达到目标，或提前学完整本，就产生一个完成日期；今天没完成但昨天完成时保留已有连续，断掉一个完整自然日再完成则重新从 1 开始。
-**验证证据：** `LearningRepository.getCompletedDates()`、`DailyLearningCalculator.computeStreak()`、`queriesAggregateAcrossBooksAndDeduplicateStreakDates`。
-**边界与异常：** 连续天数是全局口径；累计完成天数、今日状态和七天趋势按当前词书。
+**边界与异常：** `learning_round_items.round_wrong_count` 是轮内统计，不等于词级累计 `wrong_count`；外键和唯一索引由 `createLearningSchema()` 建立；词书表只由首次导入写入。
 
-### Q7. 项目怎样测试，当前验证数量是多少？
+**验证证据：** `LearningRepositoryInstrumentedTest.freshDatabaseUsesVersionFourSchemaWithoutLegacyTables` 验证六张表和版本 4；`PracticeRepositoryInstrumentedTest`、`LearningStatisticsRepositoryInstrumentedTest` 验证各模块读写。
 
-**一句话回答：** 纯规则用 JUnit，数据库和页面用 Pixel 8／Android 37 仪器测试，再用 Android Lint 查静态问题；当前是 JUnit 12 个测试类／51 项、仪器测试 12 个测试类／35 项、Lint 0 errors。
-**代码实现：** JUnit 测队列、连续天数、统计柱高、搜索转义、错词排序、拼写判定等；仪器测试在真实 SQLite 上测事务、页面状态、快速双击、触发器强制失败、只读快照、重建和 100 词清单复用，并验证浅色品牌主题的颜色角色、对比度与系统深色切换。
-**验证证据：** `app/src/test`、`app/src/androidTest` 和最终测试结果。
-**边界与异常：** 测试通过不代表所有厂商设备与启动器组合都穷尽，Android 11 真机仍可按组内安排补做外观与安装确认。
+### Q3. 统一答错次数怎样在多个模块间维护？用了哪些方法？
 
-### Q8. 当前最大不足是什么，下一步优先做什么？
+**功能目标：** 所有“答错”只维护 `word_learning.wrong_count` 和 `last_wrong_at` 一套事实，避免统计和排序不一致。
 
-**一句话回答：** 当前是单机离线应用，没有发音、自定义词书导入、备份恢复和逐次作答事件；下一步优先补发音与自定义词书，再做备份恢复、间隔复习和更细的统计。
-**代码实现：** 统计无法算正确率，是因为只有累计错误而没有每次作答事件；错词强化和拼写练习中途队列不恢复，是首版为了保持模型简单。未来可以增加作答事件表，记录题型、结果、耗时，再扩展正确率和学习时长分析。
-**验证证据：** 现有数据库字段、统计页指标和功能边界。
-**边界与异常：** 不把云同步、发音或自定义导入说成已完成；云同步还需要服务器与冲突合并，适合更后期。
+**实现步骤：**
+1. 主学习 `LearningRepository.recordMistake()` 用 `INSERT ... ON CONFLICT(word_id) DO UPDATE` 把 `wrong_count` 加 1、写入 `last_wrong_at`，同时更新轮内 `round_wrong_count/pending_order`。
+2. 错词强化和拼写练习都调用 `PracticeRepository.recordWrongReviewMistake()`，其 SQL 为 `UPDATE word_learning SET wrong_count=wrong_count+1, last_wrong_at=? WHERE word_id=? AND learned_at IS NOT NULL`，影响行数必须为 1。
+3. 确认知道、记住了、拼写正确分别走 `confirmKnown()`／`queue.confirmKnown()`／`showCorrectFeedback()`，不减少或清零历史错误。
 
----
+**关键方法：**
+- `LearningRepository.recordMistake()`：主学习错误写入。
+- `PracticeRepository.recordWrongReviewMistake()`：错词和拼写共享写入。
+- `WrongCountRules.afterMistake()`／`afterConfirmedKnown()`：纯规则表达。
 
-<a id="evidence"></a>
-### Q9. 你说负责这个模块，具体是哪几个类或方法？
+**边界与异常：** 主学习错误即使词还没掌握也会存在 `word_learning`；错词和拼写只能更新 `learned_at IS NOT NULL` 的词；已掌握词后补错误不会改变掌握日期。
 
-**一句话回答：** 先报自己的模块卡，再说 2～4 个主要类或方法，最后说明共享文件按方法归属；不能只说“这个页面都是我写的”，也不要背整份文件。
+**验证证据：** `WrongCountRulesTest`、`LearningRepositoryInstrumentedTest.recordMistakeRequeuesHeadAndRejectsStaleSubmission`、`PracticeRepositoryInstrumentedTest.recordMistakeUpdatesOnlyExistingMasteredWordWithFixedClock` 和错词／拼写仪器测试。
 
-**代码实现：**
-- 成员1：`AndroidManifest.xml`、`MainActivity.setupBottomNavigation()/showMainPage()/menuItemForPage()`、主题与图标资源、`TraditionalColorThemeInstrumentedTest`。
-- 成员2：`CardFlowDatabaseHelper.onCreate()/seedWordBooks()`、`DailyGoalOptions`、`AppPreferences`、`MainActivity.loadWordBooks()/confirmOnboarding()`。
-- 成员3：`MasteryQueue`、`WrongCountRules`、`StudyActivity`、`LearningRepository.getOrCreateActiveRound()/recordMistake()/confirmKnown()`。
-- 成员4：`DailyLearningCalculator`、`LearningRepository.getHomeDashboardState()/reconcileDailyCompletion()`、`MainActivity.applyDashboard()/reconcileDailyGoal()`。
-- 成员5：`ReviewSort`、`ReviewActivity`、`WordSearchQuery.escapeLike()/sortDistinct()`、`WordSearchRepository.search()`。
-- 成员6：`StatisticsCalculator`、`LearningStatisticsRepository.getStatistics()`、`MainActivity.refreshStatistics()/renderStatisticsChart()`。
-- 成员7：`WrongReviewSelector`、`PracticeRepository.getWrongReviewCandidates()/recordWrongReviewMistake()`、`WrongReviewActivity`。
-- 成员8：`SpellingAnswerChecker`、`SpellingPracticeActivity`、`PracticeRepository.getSpellingCandidates()`。
+### Q4. 哪些操作立即写数据库，哪些只保存在内存？用了哪些方法？
 
-**边界与异常：** `MainActivity`、`LearningRepository`、`PracticeRepository` 是共享文件，只声称自己负责的方法，不把整个文件说成个人独占；每个成员的具体代码范围见 `docs/qa/member-N.md`。
+**功能目标：** 区分需要持久化的学习事实和可以重建的页面状态。
 
-**验证证据：** 每人使用自己的 `docs/qa/member-N.md` 与 `docs/答辩稿.md` 中对应的模块卡；答辩稿第 4 章的 4.x.2 列出文件方法，成员5的模块卡是第 4.5 节，成员8是第 4.8 节。
+**实现步骤：**
+1. 主学习的 `recordMistake()`／`confirmKnown()` 用 SQLite 事务立即写 `word_learning`、`learning_rounds`、`learning_round_items`、`daily_book_stats`。
+2. 错词和拼写的“又忘了”／错误答案通过 `recordWrongReviewMistake()` 只写 `word_learning` 错误字段；设置页通过 `AppPreferences.setSelectedBookCode()`／`setDailyGoal()` 写 SharedPreferences。
+3. “认识／不认识”的未确认选择、错词“记住了”、拼写正确、练习队列／输入／反馈只在 Activity 内存，不写库。
 
-### Q10. 如果把关键的一行删掉，用户会看到什么错误？
+**关键方法：**
+- `LearningRepository.recordMistake()`／`confirmKnown()`：主学习事务保存。
+- `PracticeRepository.recordWrongReviewMistake()`：练习错误持久化。
+- `MasteryQueue.confirmKnown()`、`SpellingPracticeActivity` 的 `queue.confirmKnown()`：内存移出。
 
-**一句话回答：** 每个模块都有能直接影响用户结果的保护或规则；删掉对应代码会在相应场景出现可观察故障，不能只说“没试过”。
+**边界与异常：** 保存失败时页面保持原状态（`handleSaveFailure()`），不能把内存变化当已提交；页面重建后内存队列会重新构造，数据库事务中的结果仍保留。
 
-**代码实现：**
+**验证证据：** `LearningRepositoryInstrumentedTest` 验证活动轮与每日统计事务；`WrongReviewActivityInstrumentedTest`／`SpellingPracticeActivityInstrumentedTest` 验证保存失败和重建；设置持久化由 `AppPreferencesTest` 验证。
 
-| 成员 | 可回答的关键改动 | 删除后可能出现的问题 |
-|---|---|---|
-| 成员1 | 把单色引用改回彩色前景 | 主题着色把多色实心块压成一片，流线对比消失 |
-| 成员2 | 去掉 `seedWordBooks()` 的事务 | 导入中途失败会留下半套词书／词条 |
-| 成员3 | 删除 `pending.add(requeued)` | 答错词本轮消失，只剩错误次数增加 |
-| 成员4 | 无条件重写已完成状态、不做保护 | 调高目标可能破坏历史完成事实；现有 guard 与 `WHERE completed=0` 防住 |
-| 成员5 | 删除 `escapeLike()` | 输入 `%` 被当通配符，可能返回大量无关词 |
-| 成员6 | 删除 `Math.max(1, maximum)` | 七天全零时柱高缩放出现除以零 |
-| 成员7 | 先把队列移到队尾，再保存“又忘了” | 保存失败时界面离题但数据库没加错，形成假成功 |
-| 成员8 | 拼对后把一条 UPDATE 重置错误次数 | 长期薄弱排序丢失，错得多的历史被一次正确清空 |
+### Q5. 主学习轮怎样实现断点恢复？用了哪些表、查询和方法？
 
-**边界与异常：** 这是按模块举例的故障推理，不是所有代码行的穷尽清单；回答时要说明“删掉这一行会改变哪一个用户可见结果”。
+**功能目标：** 退出、强停或 Activity 重建后恢复同一轮、同一当前词和同一待答队列。
 
-**验证证据：** 成员1有资源编译/主题测试，成员2有 `seedWordBooks()` 事务代码，成员3有 `MasteryQueueTest` 与旧提交测试，成员4有 `DailyLearningCalculatorTest`，成员5有 `WordSearchQueryTest`，成员6有 `StatisticsCalculatorTest`，成员7/8有保存失败触发器测试。
+**实现步骤：**
+1. 创建轮时 `LearningRepository.getOrCreateActiveRound()` 在 `learning_rounds` 和 `learning_round_items` 写入初始词和 `pending_order`。
+2. 恢复时 `StudyActivity.loadRound()` 再次调用 `getOrCreateActiveRound()`，已有 `ACTIVE` 轮直接返回，再由 `getRoundSnapshot()`／`loadRoundSnapshot()` 读取轮项。
+3. `requireActiveHead()` 查询 `confirmed=0 ORDER BY pending_order ASC LIMIT 1`，把最小 `pending_order` 的词作为当前词渲染正面。
 
-### Q11. 怎么证明异常情况下也正确？
+**关键方法：**
+- `LearningRepository.getOrCreateActiveRound()`：复用活动轮。
+- `LearningRepository.getRoundSnapshot()`／`loadRoundSnapshot()`。
+- `LearningRepository.requireActiveHead()`：队首查询；`StudyActivity.loadRound()` 恢复入口。
 
-**一句话回答：** 用可重复的测试不变量证明，不靠“我点过没崩”：双击只保存一次、保存失败保留原题、只读查询前后快照一致、100 词清单可滚动且复用。
+**边界与异常：** 只有已提交事务的答错／确认会恢复；保存中断或退出的未提交选择不会写库；活动轮通过 `idx_one_active_round_per_book` 限制每书最多一个。
 
-**代码实现：**
-- 双击：`WrongReviewActivityInstrumentedTest.wrongReviewInteractionsDoubleClickPersistAndComplete` 连续两次点击“又忘了”后查数据库，断言同一个词的 `wrong_count` 只增加一次。
-- 保存失败：`WrongReviewActivityInstrumentedTest.saveFailureKeepsCurrentWordRetryableAndDoesNotAdvance` 和 `SpellingPracticeActivityInstrumentedTest.saveFailurePreservesQuestionInputAndQueueUntilRetrySucceeds` 用 SQLite 触发器让更新失败，断言页面保留原题和输入，移除触发器后重试成功。
-- 只读快照：`WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery` 与 `LearningStatisticsActivityInstrumentedTest.fourTabNavigationAndFreshUserZeroStatisticsAreReadOnly` 对数据库和偏好做前后字符串快照比较。
-- 性能/复用：`RoundCompleteListInstrumentedTest` 验证 100 条完成清单加载、滚动到底和子 View 数量小于数据量。
+**验证证据：** 模拟器在学习中途强停再重开恢复同一张词卡；`LearningRepositoryInstrumentedTest` 验证活动轮复用和快照；`StudyActivity` 状态测试路径覆盖保存中恢复。
 
-**边界与异常：** 自动化不能替代所有厂商设备与真机测试；测试证明的是代码层的异常路径和不变量，不声称覆盖所有系统故障。
+### Q6. 错词强化和拼写练习为什么不能恢复队列？代码怎样实现？
 
-**验证证据：** 上述仪器测试均在 Pixel 8／API 37 的 12 个测试类／35 项中运行；`app/src/test` 的 12 个测试类／51 项覆盖纯规则，最终 `lintDebug` 为 0 errors。
+**功能目标：** 首版只持久化练习产生的错误事实，不把补充训练的临时队列写入数据库。
 
-### Q12. 六张业务表之间如何配合？为什么整个项目只保留一个 `wrong_count` 和 `last_wrong_at`？
+**实现步骤：**
+1. `WrongReviewActivity.loadRound()` 和 `SpellingPracticeActivity.loadRound()` 每轮都调用 `PracticeRepository.getWrongReviewCandidates()`／`getSpellingCandidates()` 重新查候选。
+2. 两个页面在 `applyCandidates()` 中调用 `MasteryQueue.fromInitialSelection()`，只在 Activity 内存保存 `queue`、输入和反馈状态。
+3. `onDestroy()` 递增 `operationRequestId`、关闭 `databaseExecutor` 并移除回调；错误次数则已由 `recordWrongReviewMistake()` 写入 SQLite，所以重建后错误保留、队列重排。
 
-**一句话回答：** `word_books/words` 是词库；`word_learning` 以词为主键保存掌握和唯一错误事实；`learning_rounds/learning_round_items` 保存主学习活动轮和队列；`daily_book_stats` 按书记录每日完成；所有模块读写同一个 `wrong_count/last_wrong_at`，不再维护第二套错误计数。
+**关键方法：**
+- `WrongReviewActivity.loadRound()`／`applyCandidates()`；`SpellingPracticeActivity.loadRound()`／`applyCandidates()`。
+- `MasteryQueue.fromInitialSelection()`：内存队列初始化。
+- `PracticeRepository.recordWrongReviewMistake()`：唯一的练习持久化写回。
 
-**代码实现：**
-- `CardFlowDatabaseHelper.createLearningSchema()` 定义 `word_learning` 的 `learned_at/learned_date/wrong_count/last_wrong_at`、活动轮两表及 `daily_book_stats`；`onConfigure()` 开启外键约束。
-- `LearningRepository.recordMistake()` 更新 `word_learning.wrong_count + 1`、`last_wrong_at`，同时更新 `learning_round_items.round_wrong_count/pending_order`；`confirmKnown()` 在同一事务里更新轮项 `confirmed` 与轮 `pending_count/status`，并在首次掌握时写 `learned_at/learned_date` 和每日已学，但不改 `wrong_count/last_wrong_at`；`PracticeRepository.recordWrongReviewMistake()` 被成员7和成员8复用，只更新已掌握词的同一个 `wrong_count/last_wrong_at`。
-- 每日完成由 `daily_book_stats` 记录，`getCompletedDates()` 汇总所有书完成日期计算连续天数；主学习轮完成由 `learning_rounds.status/pending_count` 管理，练习队列不写入数据库。
+**边界与异常：** “记住了”和拼写正确不写库，重建后不会保留本轮移出状态；队列重建后按最新 `wrong_count/last_wrong_at` 重新排序；不修改主学习活动轮。
 
-**边界与异常：** `learning_round_items.round_wrong_count` 只是本轮统计，不替代词级累计错误；错词和拼写错误不会改 `daily_book_stats` 或掌握日期；主学习未提交的选择和练习队列只在内存，重建前的未提交队列不恢复。
+**验证证据：** `WrongReviewActivityInstrumentedTest.rebuiltActivityStartsFreshRoundAndKeepsPersistedMistake`、`SpellingPracticeActivityInstrumentedTest.rebuiltSpellingActivityStartsFreshRoundAndKeepsSavedMistake` 和 `PracticeRepositoryInstrumentedTest`。
 
-**验证证据：** `LearningRepositoryInstrumentedTest`、`PracticeRepositoryInstrumentedTest` 覆盖活动轮、每日统计和统一错误更新；`LearningStatisticsRepositoryInstrumentedTest`／`LearningStatisticsActivityInstrumentedTest` 验证只读；`WrongCountRulesTest` 验证错误加一与确认保持不变。
+### Q7. 连续天数、今日已背、累计完成天数和七天趋势怎样分别计算？
 
+**功能目标：** 明确不同统计指标的书本范围和日期范围，避免统计页、首页和数据库口径冲突。
+
+**实现步骤：**
+1. 连续天数：`LearningRepository.getCompletedDates()` 汇总所有书 `daily_book_stats.completed=1` 的日期并去重，再交给 `DailyLearningCalculator.computeStreak()`。
+2. 今日已背：`getTodayBookState(bookId,today,dailyGoal)` 读取当前书当天 `learned_count/completed`，由 `DailyLearningCalculator.isDayCompleted()` 判定；累计完成天数：`LearningStatisticsRepository.queryCompletedDays(bookId)` 数当前书 `completed=1` 行数。
+3. 七天趋势：`queryDailyLearnedCounts(bookId,today-6,today)` 取当前书七天记录，`StatisticsCalculator.recentSevenDays()` 补零生成七个 `DailyLearnedPoint`。
+
+**关键方法：**
+- `LearningRepository.getCompletedDates()`／`getTodayBookState()`。
+- `DailyLearningCalculator.computeStreak()`／`isDayCompleted()`。
+- `LearningStatisticsRepository.queryDailyLearnedCounts()`／`StatisticsCalculator.recentSevenDays()`。
+
+**边界与异常：** 连续天数是全局跨书去重口径；今日状态、累计完成天数、七天趋势和累计答错都按当前词书；没有逐次作答事件，不能从累计错误反推理正确率。
+
+**验证证据：** `DailyLearningCalculatorTest`、`LearningRepositoryInstrumentedTest.queriesAggregateAcrossBooksAndDeduplicateStreakDates`、`LearningStatisticsRepositoryInstrumentedTest` 和统计页仪器测试。
+
+### Q8. 错词强化和拼写练习怎样只改错误字段而不污染主学习？用了哪些方法？
+
+**功能目标：** 让补充练习更新统一错误事实，但不改变掌握状态、活动轮或每日进度。
+
+**实现步骤：**
+1. 两模块都调用 `PracticeRepository.recordWrongReviewMistake(wordId)` 更新 `word_learning.wrong_count/last_wrong_at`。
+2. 该方法 SQL 的 `WHERE word_id=? AND learned_at IS NOT NULL` 限制只更新已掌握词，影响行数不是 1 就抛 `IllegalStateException`。
+3. 页面中“记住了”和拼写正确只调用 `MasteryQueue.confirmKnown()` 从内存队列移除；不调用 `LearningRepository.confirmKnown()`，因此不写 `learning_rounds`、`daily_book_stats` 或新掌握日期。
+
+**关键方法：**
+- `PracticeRepository.recordWrongReviewMistake()`：唯一写回方法。
+- `WrongReviewActivity.rememberCurrentWord()`、`SpellingPracticeActivity.showCorrectFeedback()`：不改每日进度。
+- `LearningRepository` 的 `confirmKnown()`／`recordMistake()`：只由主学习调用。
+
+**边界与异常：** 练习错误会使统计页累计答错增加，这是统一错误事实的预期；但不会修改今日已学、今日已背、累计完成天数、连续天数或掌握日期；未掌握词不能进入练习，也不会被错误 SQL 更新。
+
+**验证证据：** `WrongReviewActivityInstrumentedTest.wrongReviewInteractionsDoubleClickPersistAndComplete` 对非错误表和偏好做不变断言；`SpellingPracticeActivityInstrumentedTest` 验证拼写不改每日统计；`PracticeRepositoryInstrumentedTest.recordMistakeUpdatesOnlyExistingMasteredWordWithFixedClock` 验证更新 SQL。
+
+### Q9. 搜索和统计为什么是只读？代码怎样保证？用了哪些方法？
+
+**功能目标：** 查询页只展示现有事实，不产生副作用。
+
+**实现步骤：**
+1. `WordSearchRepository.search()` 只调用 `helper.getReadableDatabase().rawQuery()`，SQL 为 SELECT，不包含 INSERT／UPDATE／DELETE。
+2. `LearningStatisticsRepository.getStatistics()` 复用 `LearningRepository` 的只读查询方法，并用 `getReadableDatabase()` 执行 `queryTotalWrongCount()`／`queryCompletedDays()`／`queryDailyLearnedCounts()`。
+3. 测试在打开／查询前后对学习表、每日统计表、活动轮表和偏好做字符串快照对比，并验证学习后再次打开能读到新状态。
+
+**关键方法：**
+- `WordSearchRepository.search()`／`SQLiteDatabase.rawQuery()`。
+- `LearningStatisticsRepository.getStatistics()` 及其私有查询方法。
+- `WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery`、`LearningStatisticsActivityInstrumentedTest.fourTabNavigationAndFreshUserZeroStatisticsAreReadOnly`。
+
+**边界与异常：** 搜索会更新界面和请求状态，但不写数据库；统计会刷新图表视图，但不写学习表；两者都不会调用 `PracticeRepository.recordWrongReviewMistake()` 或 `AppPreferences` 写入偏好。
+
+**验证证据：** 两个只读快照测试覆盖数据库和偏好前后相等；`LearningStatisticsRepositoryInstrumentedTest` 验证当前书指标和全局连续；Lint 无错误。
+
+### Q10. 页面重建、退出和进程重启时状态恢复怎么实现？用了哪些方法？
+
+**功能目标：** 让持久化状态按业务规则恢复，临时交互状态不误导用户。
+
+**实现步骤：**
+1. 主学习：`StudyActivity.loadRound()` 从 `learning_rounds` 和 `learning_round_items` 读取活动轮，按最小 `pending_order` 恢复当前词，`StudyActivity` 重建时复用同一轮。
+2. 首页／设置／统计／搜索：`MainActivity` 重建后重新读 `AppPreferences`、词书和数据库快照；`ReviewActivity.onResume()` 重新查询已掌握列表。
+3. 错词和拼写：`onDestroy()` 递增 `operationRequestId` 并关闭 `databaseExecutor`；新 Activity 重新 `loadRound()` 建立内存队列，数据库已提交的 `wrong_count/last_wrong_at` 保留，未提交的队列／输入不恢复。
+
+**关键方法：**
+- `StudyActivity.loadRound()`、`LearningRepository.getOrCreateActiveRound()`／`getRoundSnapshot()`。
+- `WrongReviewActivity.onDestroy()`、`SpellingPracticeActivity.onDestroy()`。
+- `MainActivity.onResume()`／`refreshCurrentBookState()`／`refreshStatistics()`。
+
+**边界与异常：** 主学习恢复的是数据库已确认的队列状态；错词／拼写不恢复中途队列，但已保存错误次数保留；Activity 销毁后的晚到异步回调会被请求号拦截。
+
+**验证证据：** `LearningRepositoryInstrumentedTest`、`WrongReviewActivityInstrumentedTest` 重建测试、`SpellingPracticeActivityInstrumentedTest` 重建测试以及模拟器强停重开。
+
+### Q11. 主题资源、底栏外壳和页面逻辑怎样解耦？用了哪些资源和方法？
+
+**功能目标：** 让视觉主题集中管理，页面框架只负责导航，复杂业务状态由独立 Activity 承担。
+
+**实现步骤：**
+1. 主题：`values/colors.xml` 定义 `cf_*`，`values/themes.xml` 继承 `Light.NoActionBar` 并映射 32 角色，`values-night/themes.xml` 只把 `Base.Theme.CardFlow` 覆盖为 `Dark.NoActionBar`；Activity Java 不写颜色常量和主题切换。
+2. 外壳：`MainActivity.setupBottomNavigation()`、`showMainPage()`、`menuItemForPage()` 只管理五个底栏页面容器；学习、完成、复习、错词、拼写通过 Intent 启动独立 Activity。
+3. 页面：每个 Activity 只调用对应 Repository 和 Adapter；`EdgeToEdge.enable(this)` 和 `applyWindowInsets()` 处理系统栏，主题测试在 `TraditionalColorThemeInstrumentedTest` 中校验颜色与 `isLightTheme`。
+
+**关键方法：**
+- `values/themes.xml`／`values-night/themes.xml`／`values/colors.xml` 主题资源。
+- `MainActivity.setupBottomNavigation()`／`showMainPage()`／`menuItemForPage()`。
+- `EdgeToEdge.enable(this)`、`WindowInsetsCompat.Type.systemBars()`、`TraditionalColorThemeInstrumentedTest`。
+
+**边界与异常：** 浅色保留景泰蓝青，深色使用 Material 默认深色，不新增 `values-night/colors.xml`；外壳不包含业务规则；主题只改资源与测试，不改业务 Java。
+
+**验证证据：** `TraditionalColorThemeInstrumentedTest` 验证浅／深主题和对比度；模拟器检查浅色／深色底栏、按钮、统计柱和系统栏；`MainActivity` 五项入口测试验证导航。
+
+### Q12. 项目自动化测试怎样覆盖跨模块异常？用了哪些测试方法？
+
+**功能目标：** 用纯规则测试和真实 Android 仪器测试覆盖正常流程、事务失败、只读和页面重建。
+
+**实现步骤：**
+1. JUnit（`app/src/test`，12 个测试类／51 项）验证纯规则：`DailyLearningCalculatorTest`、`MasteryQueueTest`、`WrongCountRulesTest`、`ReviewSortTest`、`StatisticsCalculatorTest`、`WordSearchQueryTest`、`SpellingAnswerCheckerTest`／`SpellingQueueTest` 等。
+2. 仪器测试（`app/src/androidTest`，12 个测试类／35 项）验证真实 SQLite 和页面：`LearningRepositoryInstrumentedTest`、`PracticeRepositoryInstrumentedTest`、`LearningStatisticsRepositoryInstrumentedTest`、`WordSearchRepositoryInstrumentedTest`、各 Activity 测试和 `TraditionalColorThemeInstrumentedTest`。
+3. 异常与边界：工具触发器让 UPDATE 抛错验证 `saveFailure...`；`recordMistakeRequeues...` 拒绝旧提交；只读测试对数据库和偏好做快照；`RoundCompleteListInstrumentedTest` 测 100 行完成清单复用；Lint 为 0 errors。
+
+**关键方法：**
+- `.\gradlew.bat testDebugUnitTest`／`connectedDebugAndroidTest`／`lintDebug`／`assembleDebug`。
+- `LearningRepositoryInstrumentedTest`、`PracticeRepositoryInstrumentedTest`、`SpellingPracticeActivityInstrumentedTest`。
+- `WrongReviewActivityInstrumentedTest`、`LearningStatisticsActivityInstrumentedTest`、`TraditionalColorThemeInstrumentedTest`。
+
+**边界与异常：** 自动化不能替代所有 Android 11 真机和厂商启动器测试；当前报告确认的是 JUnit 12 类／51 项、Pixel 8／API 37 仪器测试 12 类／35 项、Lint 0 errors，不把测试通过等同于所有设备无差异。
+
+**验证证据：** 当前项目完整回归 `.\gradlew.bat testDebugUnitTest connectedDebugAndroidTest lintDebug assembleDebug` 通过；报告统计与上述数量一致。

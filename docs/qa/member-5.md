@@ -1,119 +1,230 @@
 # 成员5答疑：已背单词复习与单词搜索
 
-> 对应答辩稿：[docs/答辩稿.md](../答辩稿.md) · 全员公共题：[common.md](common.md)
+> 对应答辩稿：[docs/答辩稿.md](../答辩稿.md) · 全员公共答疑：[common.md](common.md)
 > 适用版本：CardFlow v1.3.0（versionCode 5）
-> 回答格式：一句话回答 → 代码实现 → 边界与异常 → 验证证据
 
-## 负责范围
+## 负责功能概述
 
-已背单词复习列表、复习排序、当前词书内的英文／中文释义搜索、输入规范化、LIKE 转义、参数化只读查询和结果状态展示。
+- **负责功能：** 已背单词复习列表查询与排序、当前词书单词搜索、搜索输入规范化／通配符转义、参数化只读查询和结果状态展示。
+- **功能作用：** 让用户在当天完成后回看已掌握词，并在当前词书内快速找到英文或中文释义，同时保持学习数据不被修改。
+- **主要负责文件：** `ReviewActivity.java`、`ReviewSort.java`、`LearnedWordItem.java`、`LearnedWordAdapter.java`、`LearningRepository.java`、`WordSearchQuery.java`、`WordSearchRepository.java`、`WordSearchResultAdapter.java`。
+- **核心类与方法：** `LearningRepository.getLearnedReviewWords()`、`ReviewSort.compare()`、`ReviewActivity.onResume()`／`loadReviewWords()`／`showItems()`，`WordSearchQuery.from()`／`matches()`／`escapeLike()`／`sortDistinct()`，`WordSearchRepository.search()`。
+- **共享边界：** 本模块的复习和搜索只读，不更新 `wrong_count`、`last_wrong_at`、`learned_at` 或每日统计；错误字段的写入分别由成员3、7、8负责。
 
-**主要代码：** `ReviewActivity`、`ReviewSort`、`LearnedWordItem`、`LearnedWordAdapter`、`LearningRepository.getLearnedReviewWords()`、`WordSearchQuery`、`WordSearchRepository`、`WordSearchResultAdapter`。
+## 功能实现答疑
 
-## 问答
+### Q1. 已背复习列表怎样查询当前词书的已掌握词？用了哪些方法？
 
-### Q1. 你负责什么？
+**功能目标：** 只列出当前词书 `learned_at IS NOT NULL` 的已掌握词，供用户只读浏览。
 
-**一句话回答：** 我负责已背单词的只读复习列表，以及只在当前词书内进行的单词搜索。
-**代码实现：** 复习页回答“我已经背过哪些词、哪些错得更多”；搜索回答“当前词书里某个英文或中文释义对应哪个词、现在是否掌握”。两者都只读取数据。
-**验证证据：** `ReviewActivity`、`ReviewSort`、`WordSearchQuery`、`WordSearchRepository`。
-**边界与异常：** 复习和搜索都是只读，不更新错误次数、掌握状态或每日统计；错误更新分别由成员3、7、8负责。
+**实现步骤：**
+1. `ReviewActivity.onResume()` 调用 `loadReviewWords()`，读取 `EXTRA_BOOK_ID` 和当前书名称。
+2. 后台调用 `LearningRepository.getLearnedReviewWords(bookId)`。
+3. 查询用 `word_learning INNER JOIN words`（或等价连接）限定 `w.book_id = ?` 且 `wl.learned_at IS NOT NULL`，返回 `LearnedWordItem` 列表。
 
-### Q2. 你具体写了哪里？
+**关键方法：**
+- `ReviewActivity.loadReviewWords()`：页面读取入口。
+- `LearningRepository.getLearnedReviewWords()`：当前书已掌握词查询。
+- `LearnedWordItem`：保存单词、音标、词性、释义、错误次数和最近错误时间。
 
-**一句话回答：** 我主要写了 `ReviewSort` 的排序比较器、`ReviewActivity` 的只读加载，以及 `WordSearchQuery` 的规范化和转义、`WordSearchRepository` 的搜索 SQL。
-**代码实现：** 已背列表由 `getLearnedReviewWords()` 查询后按错误次数、最近时间、原顺序排序；搜索先清洗输入、生成安全 `LIKE` 模式，再按当前 `book_id` 查询并去重排序。
-**验证证据：** 第 6 章“单词搜索如何安全地只读查询”和测试证据卡“搜索和统计只读快照”。
-**边界与异常：** 搜索只查当前词书，不跨 CET4/CET6；不提供在线词典、模糊纠错或词根匹配。
+**边界与异常：** 没有已掌握词时 `ReviewActivity.showItems()` 显示“暂无已背单词”；查询只按当前书过滤，不会混入另一词书；不读取或修改活动轮。
 
-### Q3. 怎么证明有效？
+**验证证据：** `ReviewActivity` 在完成 5 词后显示 `CET4 · 已背 5 词`；`ReviewSortTest` 和仪器测试验证列表字段与当前书范围。
 
-**一句话回答：** 排序和查询规则有纯 JUnit，真实 SQLite 和页面测试证明中英文、词书隔离、只读以及学习后重新查询能更新状态。
-**代码实现：** 演示中搜索 `abandon` 显示“已掌握、答错 1 次”；复习页 5 个词顺序正确，打开和返回前后学习表完全不变。
-**验证证据：** `ReviewSortTest`、`WordSearchQueryTest`、搜索仓库和页面仪器测试、D11–D12。
-**边界与异常：** 只读验证覆盖数据库和偏好快照；不替代成员6统计只读与成员3学习恢复测试。
+### Q2. 已背复习列表的排序规则怎样用 `ReviewSort` 实现？
 
-### Q4. 已背复习按什么排序，为什么不是按字母顺序？
+**功能目标：** 优先展示错误更多、最近答错的已掌握词，并保证排序稳定。
 
-**一句话回答：** 先按答错次数降序，再按最近答错时间降序（空值排后），再按词书原始顺序和 ID；目的是让更需要回顾的词优先，而不是做字典。
-**代码实现：** `ReviewSort.compare()` 首先比较 `wrongCount`，相同的比较 `lastWrongAt`；从未错过的词时间空置后；仍相同才按 `sourceOrder`。演示中 `abandon`、`a` 各错一次，因比零错误词优先排前。
-**验证证据：** `ReviewSort.java`、`LearningRepository.getLearnedReviewWords()`、`ReviewSortTest`。
-**边界与异常：** 这是累计错误优先级的只读展示，不是能力评级，也不自动清零。
+**实现步骤：**
+1. `ReviewSort.compare(left, right)` 先比较 `wrongCount` 降序。
+2. 次数相同比较 `lastWrongAt` 降序；一方为 null 时 null 排后。
+3. 仍相同比较 `sourceOrder` 升序，最后比较 `wordId` 升序；`Objects.requireNonNull` 拒绝 null 元素。
 
-### Q5. 复习列表是不是把所有词书混在一起？打开和返回会改变错误次数吗？
+**关键方法：**
+- `ReviewSort.compare()`：四级比较器。
+- `ReviewSort.INSTANCE`：复用的单例比较器。
+- `LearnedWordItem.getWrongCount()`／`getLastWrongAt()`／`getWord()`：比较输入。
 
-**一句话回答：** 不会混，也不修改。`getLearnedReviewWords(bookId)` 加 `w.book_id=?` 且只选已掌握词；页面只查询和展示，没有写数据库调用。
-**代码实现：** 切换 CET4／CET6 后传入不同词书 ID，标题数量也按返回 items 的 `size()` 设置；`ReviewActivity` 只调用 `getReadableDatabase()` 路径查询并交给 Adapter，没有写数据库接口。
-**验证证据：** `ReviewActivity.loadReviewWords()`、`getLearnedReviewWords()`、统计与搜索只读快照测试方法。
-**边界与异常：** 只有当天已背首页才显示“复习”按钮，但复习列表本身包含当前词书全部历史已掌握词，不只当天学的词。
+**边界与异常：** 没有答错时间的词不会排在有时间的同次数词之前；最终用词书原始顺序和 ID 兜底，不按字母顺序，保证同条件结果可复现。
 
-### Q6. 搜索怎么支持大小写、中文和首尾空格？为什么只查当前词书？
+**验证证据：** `ReviewSortTest` 覆盖错误次数优先、最近时间次优、空时间后置、原顺序和 ID 兜底；模拟器错误次数为 1 的词排在其他已背词前。
 
-**一句话回答：** `from()` 先 `trim()` 再转小写，SQL 对英文规范词和中文释义都用参数化 `LIKE`；WHERE 同时限定 `w.book_id=?`，所以不会读到另一本词书。
-**代码实现：** 例如输入 `  AbAnDon  ` 归一化成 `abandon`；中文输入“放弃”会命中释义包含该片段的当前书词条。空输入直接提示“请输入关键词”，不发查询。
-**验证证据：** `WordSearchQuery.from()`、`getContainsPattern()`、`WordSearchRepository.search()` 和 `searchMatchesEnglishAndChineseOnlyInsideSelectedBook`。
-**边界与异常：** 是子串包含匹配，不是拼音、拼写纠错或跨语言翻译；中文大小写概念不适用，中文片段按原字符匹配。
+### Q3. 复习页怎样加载并显示只读列表？用了哪些方法？
 
-### Q7. 如果输入 `%` 或 `_` 会发生什么？如果删掉 `escapeLike()` 会怎样？
+**功能目标：** 进入复习页时显示当前书已掌握词，返回或滚动不改变数据。
 
-**一句话回答：** `escapeLike()` 会在 `\`、`%`、`_` 前加反斜杠，SQL 用 `LIKE ? ESCAPE '\'`，它们按普通字符匹配；删掉后输入 `%` 会变成“匹配任意内容”，结果暴增。
-**代码实现：** 用户输入不直接拼 SQL，而是先构造绑定参数 `pattern`，再通过 `rawQuery(sql,new String[]{bookId,pattern,pattern})` 传入；SQL 注入字符也只是参数值，不改变 SQL 结构。
-**验证证据：** `WordSearchQuery.escapeLike()`、`WordSearchRepository.search()`、`WordSearchQueryTest`。
-**边界与异常：** 安全依赖“参数化＋转义”两者一起；只做字符串替换拼接并不安全。
+**实现步骤：**
+1. `ReviewActivity.onResume()` 每次回到前台调用 `loadReviewWords()`，不依赖页面缓存。
+2. 回调通过 `showItems()` 设置标题、空态或列表数据，并交给 `LearnedWordAdapter`。
+3. Adapter 只读取 `LearnedWordItem` 字段绑定视图，页面没有更新、删除或错误计数按钮。
 
-### Q8. 搜索结果为什么 `abandon` 排最前，重复结果怎样处理？
+**关键方法：**
+- `ReviewActivity.onResume()`／`loadReviewWords()`／`showItems()`。
+- `LearnedWordAdapter`：只读列表项绑定。
+- `LearningRepository.getLearnedReviewWords()`：只读数据库查询。
 
-**一句话回答：** `sortDistinct()` 先按词 ID 去重；若一个结果是英文完全匹配就排在只匹配中文／子串的词前，其余按词书原顺序和 ID，所以精确的 `abandon` 最前。
-**代码实现：** `isExactEnglishMatch()` 用规范化后的单词与完整查询比较；同优先级按 `sourceOrder` 再按 `wordId`，保证结果稳定。Adapter 显示最新掌握状态，累计答错大于 0 才显示次数。
-**验证证据：** `WordSearchQuery.sortDistinct()`、`WordSearchRepository.search()`、`searchRanksExactEnglishFirstAndReturnsLearningState`。
-**边界与异常：** 只做完全匹配优先，不是相关度评分或模糊搜索。
+**边界与异常：** 页面旋转／重建后重新查询数据库，不保留旧的列表对象；返回首页不写偏好或学习表。
 
-### Q9. 怎样证明搜索和复习是只读的？为什么学习后再次搜索能看到新状态？
+**验证证据：** `ReviewActivity` 在模拟器中显示 `CET4 · 已背 5 词`、音标／词性与“答错 N 次”；只读快照测试验证复习打开前后数据库无变化。
 
-**一句话回答：** 页面只调用仓库的 `getReadableDatabase()`，没有写操作；每次提交重新执行查询并重新读取 `word_learning`，所以状态是数据库最新值。
-**代码实现：** 仪器测试先对 `word_learning`、`learning_rounds`、`learning_round_items`、`daily_book_stats` 和偏好做字符串快照，搜索前后完全相等；随后从仓库完成一次 `confirmKnown`，再次提交同一搜索，结果由“未学习”变“已掌握”。
-**验证证据：** `WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery()`、`WordSearchRepository` 的 `LEFT JOIN word_learning`。
-**边界与异常：** 搜索不缓存旧列表；页面保留查询文本，但提交时会重新查库。复习页在 `onResume()` 重新加载，也读取最新已掌握集合。
+### Q4. 搜索输入怎样规范化和判断空查询？用了哪些方法？
 
----
+**功能目标：** 统一处理首尾空格、大小写和空输入，避免无效查询进入数据库。
 
-<a id="member-6"></a>
-### Q10. `WordSearchRepository.search()` 怎样避免 SQL 注入并保证只查当前词书？
+**实现步骤：**
+1. `WordSearchQuery.from(rawInput)` 对 null 视为空串，否则执行 `trim()` 后用 `Locale.ROOT` 转小写。
+2. `isBlank()` 判断规范化字符串是否为空；空查询在 `WordSearchRepository.search()` 入口直接返回空列表。
+3. `getContainsPattern()` 在规范化文本两侧加 `%` 并调用 `escapeLike()`。
 
-**一句话回答：** 搜索 SQL 使用 `rawQuery(sql, args)`，词书 ID 和两个 LIKE 模式都通过 `?` 占位符绑定，用户输入不拼进 SQL；`WHERE w.book_id = ?` 同时限制当前词书。
+**关键方法：**
+- `WordSearchQuery.from()`：输入规范化。
+- `WordSearchQuery.isBlank()`：空查询判断。
+- `WordSearchQuery.getContainsPattern()`：生成 LIKE 包含模式。
 
-**代码实现：**
-- `WordSearchRepository.search(bookId, query)` 的 SQL 是 `... WHERE w.book_id = ? AND (w.normalized_word LIKE ? ESCAPE '\' OR w.meaning LIKE ? ESCAPE '\')`；`rawQuery(sql, new String[]{String.valueOf(bookId), pattern, pattern})` 只传绑定参数。
-- `pattern = query.getContainsPattern()`；`WordSearchQuery.escapeLike()` 对 `\`、`%`、`_` 前加 `\`，所以用户输入的通配符按普通字符匹配；`query.isBlank()` 直接返回空列表，不执行 SQL。
-- 结果再交给 `query.sortDistinct(results)` 做去重和排序。
+**边界与异常：** 只忽略首尾空白，不忽略内部空格；大小写转换用 `Locale.ROOT` 避免地区差异；null 和全空白不会触发 SQL。
 
-**边界与异常：** `bookId <= 0` 或 `query == null` 抛 `IllegalArgumentException`；搜索只用 `getReadableDatabase()`，不修改学习表；输入再长也只作为绑定参数，不改变 SQL 结构。
+**验证证据：** `WordSearchQueryTest` 覆盖首尾空格、大小写、空字符串和 null；模拟器搜索框留空时提示输入关键词。
 
-**验证证据：** `WordSearchQueryTest` 覆盖 `escapeLike()`、`%`、`_`、反斜杠、大小写和精确优先；`WordSearchRepositoryInstrumentedTest` 验证 CET4／CET6 隔离、参数化查询结果、掌握状态和错误次数。
+### Q5. 搜索的中文／英文包含匹配和 `escapeLike()` 怎样实现？
 
-### Q11. `ReviewSort` 的比较器如何具体处理错误次数、空时间和稳定兜底？
+**功能目标：** 同时匹配英文词头和中文释义，并把 `%`、`_`、反斜杠当普通字符。
 
-**一句话回答：** 先比 `wrongCount` 降序，再比 `lastWrongAt` 降序且 null 排最后，最后比 `sourceOrder` 和 `id` 升序，保证相同条件下顺序稳定。
+**实现步骤：**
+1. `WordSearchQuery.matches(word, meaning)` 对英文和中文都做 `safeLower()`，再分别 `contains(normalizedText)`。
+2. `escapeLike(value)` 遍历字符，遇到 `\`、`%`、`_` 先追加反斜杠转义，再追加原字符。
+3. SQL 中用 `LIKE ? ESCAPE '\'` 读取转义后的包含模式，因此用户输入不会被当成通配符。
 
-**代码实现：**
-- `ReviewSort.compare(left, right)` 先执行 `Integer.compare(right.getWrongCount(), left.getWrongCount())`。
-- 错误次数相同时：`leftWrongAt == null && rightWrongAt != null` 返回 1，反向返回 -1；两边都有值时用 `Long.compare(rightWrongAt, leftWrongAt)`。
-- 最后比较 `Integer.compare(left.getWord().getSourceOrder(), right.getWord().getSourceOrder())`，再比较 `Long.compare(left.getWord().getId(), right.getWord().getId())`；入口用 `Objects.requireNonNull` 拒绝 null 条目。
+**关键方法：**
+- `WordSearchQuery.matches()`：纯文本匹配规则。
+- `WordSearchQuery.escapeLike()`：LIKE 特殊字符转义。
+- `WordSearchQuery.safeLower()`：null 输入安全转小写。
 
-**边界与异常：** 没有答错时间的已掌握词排在答错过的同次数词之后；原始顺序和词 ID 是最终稳定键，不能只按字母排序，否则同次数同时间的顺序不确定。
+**边界与异常：** 输入 `%` 或 `_` 时只搜索包含这些字符的词条；删除 `escapeLike()` 会让 `%` 变成任意字符串通配符，导致无关结果；不支持拼音或模糊纠错。
 
-**验证证据：** `ReviewSortTest` 覆盖错误次数优先、最近时间次优、空时间置后、原顺序兜底；`ReviewActivity` 实测展示“答错 N 次”并与排序规则一致。
+**验证证据：** `WordSearchQueryTest` 覆盖中文、英文、大小写、`%`、`_`、反斜杠和特殊字符；`WordSearchRepositoryInstrumentedTest` 用真实 SQLite 验证转义后的查询结果。
 
-### Q12. 搜索结果为什么先做 `sortDistinct()`，`LEFT JOIN word_learning` 又承担什么作用？
+### Q6. `WordSearchRepository.search()` 怎样安全查询当前词书？用了哪些 SQL 方法？
 
-**一句话回答：** `sortDistinct()` 先按 `wordId` 去重并让英文精确匹配排最前，再按原始顺序和 ID 排序；`LEFT JOIN word_learning` 只读取是否已掌握和累计错误次数，不修改学习表。
+**功能目标：** 使用参数绑定完成只读搜索，并严格限定当前词书。
 
-**代码实现：**
-- `WordSearchQuery.sortDistinct(items)` 用 `LinkedHashMap.putIfAbsent(item.getWordId(), item)` 去重；比较器先判断 `isExactEnglishMatch(item)`（`safeLower(word).equals(normalizedText)`），精确匹配在前，再比 `sourceOrder` 和 `wordId`。
-- `WordSearchRepository.search()` 的 SELECT 通过 `LEFT JOIN word_learning wl ON wl.word_id = w.id` 取 `CASE WHEN wl.learned_at IS NOT NULL THEN 1 ELSE 0 END` 和 `COALESCE(wl.wrong_count, 0)`，所以未学习词仍返回“未学习”和错误次数 0。
-- `WordSearchResultAdapter` 仅在字段非空时显示音标和词性，错误次数大于 0 才显示。
+**实现步骤：**
+1. `search(bookId, query)` 校验 `bookId > 0`、`query != null`；空查询直接返回 `Collections.emptyList()`。
+2. 用 `rawQuery(sql, new String[]{String.valueOf(bookId), pattern, pattern})` 执行 `WHERE w.book_id = ? AND (w.normalized_word LIKE ? ESCAPE '\' OR w.meaning LIKE ? ESCAPE '\')`。
+3. 遍历 `Cursor` 组装 `WordSearchItem`，再交给 `query.sortDistinct(results)`。
 
-**边界与异常：** 同一词只返回一条；搜索期间不写数据库，之后学习或错词更新后再搜索会重新读取最新状态；中文子串命中不会获得英文精确匹配的优先级。
+**关键方法：**
+- `WordSearchRepository.search()`：参数化只读查询入口。
+- `WordSearchQuery.getContainsPattern()`：生成已转义模式。
+- `SQLiteDatabase.rawQuery()`：绑定 `bookId` 和两个模式参数。
 
-**验证证据：** `WordSearchQueryTest` 覆盖去重、英文精确优先和 `source_order/id`；`WordSearchRepositoryInstrumentedTest` 验证状态与错误次数；`WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery` 验证只读及学习后重新搜索显示“已掌握”。
+**边界与异常：** 用户输入从不拼接进 SQL 字符串；`bookId` 限制只查当前 CET4 或 CET6，绝不混入另一词书；查询使用 `getReadableDatabase()`。
 
+**验证证据：** `WordSearchRepositoryInstrumentedTest` 验证 CET4／CET6 隔离、英中匹配、特殊字符和状态字段；模拟器搜索 `abandon` 只显示当前书的对应结果。
+
+### Q7. 搜索结果怎样带出“已掌握”和“答错 N 次”？用了哪些方法？
+
+**功能目标：** 让搜索只读展示当前学习状态，不修改学习记录。
+
+**实现步骤：**
+1. `WordSearchRepository.search()` 的 SQL 使用 `LEFT JOIN word_learning wl ON wl.word_id = w.id`。
+2. SELECT 中通过 `CASE WHEN wl.learned_at IS NOT NULL THEN 1 ELSE 0 END` 转成已掌握标志，并用 `COALESCE(wl.wrong_count, 0)` 对未学习词补 0。
+3. `Cursor` 读取后封装 `WordSearchItem(wordId, word, phonetic, partOfSpeech, meaning, sourceOrder, learned, wrongCount)`，Adapter 决定显示“已掌握／未学习”和错误次数。
+
+**关键方法：**
+- `WordSearchRepository.search()` 的 `LEFT JOIN` 与 `COALESCE`。
+- `WordSearchItem`：搜索结果状态模型。
+- `WordSearchResultAdapter`：状态文本和可选字段绑定。
+
+**边界与异常：** 没有 `word_learning` 行的未学习词也能返回，状态为未学习、错误次数为 0；查询只读，不会因为展示状态而补建学习记录。
+
+**验证证据：** `WordSearchRepositoryInstrumentedTest` 验证学习前后状态和错误次数；`WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery` 验证学习后重新搜索显示“已掌握”。
+
+### Q8. 搜索结果怎样去重并按英文精确匹配优先排序？用了哪些方法？
+
+**功能目标：** 同一词只返回一条，英文完全匹配优先，其余保持词书原始顺序。
+
+**实现步骤：**
+1. `WordSearchQuery.sortDistinct(items)` 用 `LinkedHashMap<Long, WordSearchItem>` 和 `putIfAbsent()` 按 `wordId` 去重。
+2. 比较器先用 `isExactEnglishMatch()` 判断 `safeLower(word).equals(normalizedText)`，精确匹配排前。
+3. 其余按 `sourceOrder` 升序，再按 `wordId` 升序；返回 `Collections.unmodifiableList()`。
+
+**关键方法：**
+- `WordSearchQuery.sortDistinct()`：去重和排序。
+- `WordSearchQuery.isExactEnglishMatch()`：英文完全匹配判定。
+- `WordSearchItem.getWord()`／`getSourceOrder()`／`getWordId()`：比较字段。
+
+**边界与异常：** 中文释义命中不会获得英文精确匹配优先级；重复结果只保留第一次出现的条目；空结果直接返回空列表。
+
+**验证证据：** `WordSearchQueryTest` 覆盖去重、精确优先、`source_order/id` 兜底和不可变结果；模拟器搜索 `abandon` 时完整词条排在包含它的长词前。
+
+### Q9. `WordSearchResultAdapter` 怎样按数据可空性显示字段？
+
+**功能目标：** 让结果行在音标、词性、错误次数缺失时不出现空标签。
+
+**实现步骤：**
+1. `WordSearchResultAdapter.getView()` 复用／加载 `activity_search_result_item.xml`。
+2. 单词和释义始终设置；`phonetic` 非空才显示对应 `TextView`，`partOfSpeech` 同样按空值隐藏。
+3. 学习状态由 `WordSearchItem.isLearned()` 转成“已掌握／未学习”；`wrongCount > 0` 才显示错误次数文本。
+
+**关键方法：**
+- `WordSearchResultAdapter.getView()`：行视图绑定。
+- `WordSearchItem.isLearned()`／`getWrongCount()`：状态来源。
+- `activity_search_result_item.xml`：结果行控件布局。
+
+**边界与异常：** 数据库缺失音标或词性时不显示空标签；错误次数为 0 不显示错误文案；Adapter 不修改模型，也不访问数据库。
+
+**验证证据：** `WordSearchActivityInstrumentedTest` 验证搜索结果展示字段与状态；`WordSearchRepositoryInstrumentedTest` 验证缺失字段对应的数据对象。
+
+### Q10. 复习和搜索为什么是只读？代码怎样保证不写数据库？
+
+**功能目标：** 查询结果不改变错误次数、掌握日期、活动轮或偏好。
+
+**实现步骤：**
+1. `ReviewActivity` 只调用 `LearningRepository.getLearnedReviewWords()`，没有写库按钮或 Repository 写入调用。
+2. `WordSearchRepository.search()` 只使用 `helper.getReadableDatabase().rawQuery()` 执行 SELECT；`WordSearchActivity` 只调用 `search()` 和结果显示。
+3. 测试对应用打开前后的 `word_learning`、`learning_rounds`、`learning_round_items`、`daily_book_stats` 和偏好做快照字符串比较。
+
+**关键方法：**
+- `ReviewActivity.loadReviewWords()`、`LearningRepository.getLearnedReviewWords()`：只读查询路径。
+- `WordSearchRepository.search()`、`SQLiteDatabase.rawQuery()`：只读搜索路径。
+- `WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery`：只读快照测试。
+
+**边界与异常：** 搜索会更新界面文本和请求号，但不写学习表；复习 Adapter 只读 `LearnedWordItem`；没有“编辑、删除、重置错误次数”入口。
+
+**验证证据：** 两个功能都有数据库／偏好前后快照的仪器测试，确认打开、输入、查询、返回不产生学习写入；Lint 和资源检查也通过。
+
+### Q11. 学习后再次搜索怎样显示最新状态？用了哪些刷新方法？
+
+**功能目标：** 用户在主学习或错词练习改变状态后，重新搜索同一词可看到最新掌握／错误状态。
+
+**实现步骤：**
+1. 搜索按钮监听 `submitSearch()`，每次提交检查 `WordSearchQuery.isBlank()`，再异步调用 `WordSearchRepository.search(bookId, query)`。
+2. 异步返回时用 `searchRequestId`、当前词书代码和页面状态判断请求是否仍有效，再调用 `showSearchResults()` 更新 Adapter。
+3. 仓库每次执行新 SQL 查询，使用当前 `word_learning` 数据而不是缓存旧结果。
+
+**关键方法：**
+- `MainActivity.submitSearch()`／`showSearchResults()`：搜索请求与结果刷新。
+- `MainActivity.resetSearchForBookChange()`：换书时清除旧结果。
+- `WordSearchRepository.search()`：重新读取最新学习状态。
+
+**边界与异常：** 旧请求返回时如果请求号或词书已变，不覆盖当前结果；切换词书后清空旧查询和结果，避免跨书显示。
+
+**验证证据：** `WordSearchActivityInstrumentedTest.searchIsReadOnlyAndShowsUpdatedMasteryAfterRequery` 先学习／修改掌握状态，再搜索确认显示“已掌握”；`WordSearchRepositoryInstrumentedTest` 验证查询实时读取。
+
+### Q12. 复习排序与搜索逻辑有哪些测试？用了哪些测试方法？
+
+**功能目标：** 用纯 Java 测试比较器和搜索规则，用仪器测试验证真实 SQLite 和页面只读。
+
+**实现步骤：**
+1. `ReviewSortTest` 对 `ReviewSort.compare()` 的错误次数、时间、null、原顺序和 ID 排列逐一断言。
+2. `WordSearchQueryTest` 覆盖规范化、中文／英文、大小写、`%`、`_`、反斜杠、精确优先和去重。
+3. `WordSearchRepositoryInstrumentedTest` 与 `WordSearchActivityInstrumentedTest` 在真实数据库上验证当前书隔离、状态／错误次数、只读快照和重查刷新。
+
+**关键方法：**
+- `ReviewSortTest`：复习排序纯规则。
+- `WordSearchQueryTest`：搜索输入与排序纯规则。
+- `WordSearchRepositoryInstrumentedTest`／`WordSearchActivityInstrumentedTest`：SQLite 与页面路径。
+
+**边界与异常：** 纯规则测试不依赖数据库，仪器测试验证真实 Cursor／SQL；不把搜索测试说成语义搜索或拼写纠错测试。
+
+**验证证据：** 当前项目 JUnit 12 个测试类／51 项、Pixel 8／API 37 仪器测试 12 个测试类／35 项全部通过，包含上述比较器、查询和活动测试。
