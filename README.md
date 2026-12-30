@@ -29,7 +29,7 @@ CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，�
   - 保存期间禁用按钮，快速重复点击不会重复计数或一次跳过多个单词。
 - 答错次数统一累计：`不认识 → 下一个单词` 加 1，`认识 → 记错了` 加 1，`确认知道` 不加。
 - 本轮完成后进入“本轮完成”清单，按初始顺序列出本轮全部不同单词及释义，底部只提供“返回首页”。
-- 每次有效提交都在 SQLite 事务中立即保存；离开、强停或旋转屏幕后恢复同一活动轮、同一待答词和待答队列。尚未提交的“认识/不认识”选择不会写库，恢复时重新显示正面。
+- 每次有效提交都在 SQLite 事务中立即保存；离开后返回重进、页面重建或强停后重新打开时恢复同一活动轮、同一待答词和待答队列。尚未提交的“认识/不认识”选择不会写库，恢复时重新显示正面。
 - 设置页：
   - 可修改当前词书和每日数量，修改立即保存。
   - 显示当前词书的已掌握/总词数进度。
@@ -95,6 +95,7 @@ CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，�
 - Gradle Daemon JVM：25（见 `gradle/gradle-daemon-jvm.properties`）
 - Android SDK：compileSdk / targetSdk 37，minSdk 30
 - 支持系统：Android 11（API 30）及以上标准 Android 设备；应用不含原生库，同一 APK 可用于 ARM 与 x86_64 设备
+- 屏幕方向：手机端六个页面固定竖屏；Android 16 及以上大屏设备或多窗口环境可能忽略应用方向限制，但页面重建与数据恢复规则仍保持有效
 - 目标模拟器：Pixel 8 / Android API 37.0（extension level 22），x86_64 Google Play 镜像
 - 数据库：原生 `SQLiteOpenHelper`，数据库名 `cardflow.db`，当前版本 **4**
 - 偏好设置：`SharedPreferences`（`cardflow_prefs`），保存 `onboarding_completed`、`selected_book_code`、`daily_goal`
