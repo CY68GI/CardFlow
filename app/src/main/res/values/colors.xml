@@ -1,7 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <!-- 中国传统色：景泰蓝青主题 -->
+    <color name="cf_primary">#2775B6</color>
+    <color name="cf_on_primary">#FFFEF9</color>
+    <color name="cf_primary_container">#C6E6E8</color>
+    <color name="cf_on_primary_container">#142334</color>
+    <color name="cf_secondary">#248067</color>
+    <color name="cf_on_secondary">#FFFEF9</color>
+    <color name="cf_secondary_container">#B9DEC9</color>
+    <color name="cf_on_secondary_container">#2B333E</color>
+    <color name="cf_tertiary">#FEBA07</color>
+    <color name="cf_on_tertiary">#2B333E</color>
+    <color name="cf_tertiary_container">#F6DEAD</color>
+    <color name="cf_on_tertiary_container">#5D3D21</color>
+    <color name="cf_error">#63071C</color>
+    <color name="cf_on_error">#FFFEF9</color>
+    <color name="cf_error_container">#F2CAC9</color>
+    <color name="cf_on_error_container">#2B333E</color>
+    <color name="cf_background">#EEF7F2</color>
+    <color name="cf_on_background">#2B333E</color>
+    <color name="cf_surface">#FFFEF9</color>
+    <color name="cf_on_surface">#2B333E</color>
+    <color name="cf_surface_variant">#C6E6E8</color>
+    <color name="cf_on_surface_variant">#314A43</color>
+    <color name="cf_surface_container_lowest">#FFFEF9</color>
+    <color name="cf_surface_container_low">#EEF7F2</color>
+    <color name="cf_surface_container">#D0DFE6</color>
+    <color name="cf_surface_container_high">#C3D7DF</color>
+    <color name="cf_surface_container_highest">#BACCD9</color>
+    <color name="cf_outline">#5E7987</color>
+    <color name="cf_outline_variant">#C7D2D4</color>
+    <color name="cf_inverse_surface">#2B333E</color>
+    <color name="cf_inverse_on_surface">#EEF7F2</color>
+    <color name="cf_inverse_primary">#C6E6E8</color>
+
+    <!-- 启动器图标色（保持不变） -->
     <color name="ic_launcher_background">#2B59C3</color>
     <color name="ic_launcher_card_back">#6DD5D0</color>
     <color name="ic_launcher_card_front">#FAFCFF</color>

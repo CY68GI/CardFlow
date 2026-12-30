@@ -96,6 +96,7 @@ CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，�
 - Android SDK：compileSdk / targetSdk 37，minSdk 30
 - 支持系统：Android 11（API 30）及以上标准 Android 设备；应用不含原生库，同一 APK 可用于 ARM 与 x86_64 设备
 - 屏幕方向：手机端六个页面固定竖屏；Android 16 及以上大屏设备或多窗口环境可能忽略应用方向限制，但页面重建与数据恢复规则仍保持有效
+- 主题：跟随系统深浅色——系统浅色模式使用 Material 3 Light（`Theme.Material3.Light.NoActionBar`）与中国传统色“景泰蓝青”配色（景泰蓝为主色，月白／雪白为背景与表面）；系统深色模式切换为 Material 3 默认深色（`Theme.Material3.Dark.NoActionBar`），不接入 Material You 动态取色
 - 目标模拟器：Pixel 8 / Android API 37.0（extension level 22），x86_64 Google Play 镜像
 - 数据库：原生 `SQLiteOpenHelper`，数据库名 `cardflow.db`，当前版本 **4**
 - 偏好设置：`SharedPreferences`（`cardflow_prefs`），保存 `onboarding_completed`、`selected_book_code`、`daily_goal`
@@ -126,8 +127,8 @@ CardFlow 是一个使用 **Java + XML** 开发的本地单词闪卡背诵器，�
 
 当前本地自动化规模：
 
-- JUnit：6 个测试类、33 个测试。
-- Pixel 8 仪器测试：3 个测试类、11 个测试。
+- JUnit：12 个测试类、51 个测试。
+- Pixel 8 仪器测试：12 个测试类、35 个测试。
 - `RoundCompleteListInstrumentedTest` 在 Pixel 8 上构建 100 条完成记录并验证 ListView 加载、滚动到底与行复用；当前机器一次实测加载耗时约 2.2 秒，无 OOM/崩溃。
 
 Debug APK 位于：
